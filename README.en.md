@@ -4,7 +4,7 @@ A cross-assembler that reimplements the Z80 assembler "OHM-Z80" on a modern foun
 
 OHM-Z80 was developed by Nobuaki Onuki and published in the March 1990 issue of Oh!X magazine; it is an assembler that runs on S-OS. With expression evaluation, structured control flow, macros, and module splitting with linking, it was an exceptionally capable assembler for its time. OHM-Kitten is a from-scratch reimplementation of it as a .NET library (DLLs), aiming for grammar compatibility. It is an independent project created for compatibility purposes and is not affiliated with the original author or the publisher.
 
-About the name: an abandoned newborn kitten was taken in and raised by a passing Ohmu. Raised by the Ohmu, the kitten grew to adulthood while remaining a kitten, gained wisdom and power, and became queen of the Ohmu swarm. That swarm is the assemblers, the linker, and the librarian for each CPU. That is why this assembler, while carrying the Z80 heritage, is designed so that CPUs can be swapped.
+About the name: an abandoned newborn kitten was taken in and raised by a passing Ohmu. Raised by the Ohmu, the kitten grew to adulthood while remaining a kitten, gained wisdom and power, and became queen of the Ohmu swarm. That swarm is the assemblers, the linker, and the librarian for each CPU. That is why this assembler is designed so that CPUs can be swapped.
 
 ## Features
 
