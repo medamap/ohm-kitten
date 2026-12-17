@@ -1,0 +1,11 @@
+# Proposed invalid expectation. Recorded only: adjudicated when Session wiring arrives.
+id: rec-dup-def
+suite: strict-diagnostics
+class: diagnostic
+bytes: empty
+diagnostics: OHM-SYM-001
+evidence: refinements §A OHM-SYM-001 (Dup def label); proposal record, awaits Session/Symbols
+provenance: design (proposal)
+source:
+LOOP:   RET
+LOOP:   RET

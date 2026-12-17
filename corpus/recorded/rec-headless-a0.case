@@ -1,0 +1,10 @@
+# Open headed-vs-headless E6 scope question.
+id: rec-headless-a0
+suite: architectural-conformance
+class: notation-quirks
+bytes: undetermined
+diagnostics:
+evidence: E6 scope over headless A=0 is OPEN (OHM-0022 issue 5; manual confirmation awaited; fixture currently fires)
+provenance: design (open)
+source:
+A=0

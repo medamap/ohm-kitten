@@ -1,0 +1,10 @@
+# OBJ-backed LD r,r' pair.
+id: valid-ld-a-h
+suite: historical-compat
+class: ld8
+bytes: 7C
+diagnostics:
+evidence: retained_lines_v6 §1-8 (OBJ $6446: LD A,H is 7Ch)
+provenance: obj; survey (statement part)
+source:
+LD A,H

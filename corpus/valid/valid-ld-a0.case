@@ -1,0 +1,10 @@
+# E6 canonical row. Wired through the corpus single-statement pipeline.
+id: valid-ld-a0
+suite: historical-compat
+class: notation-quirks
+bytes: AF
+diagnostics:
+evidence: design v1.0 §0/§1.1/§5.4 (LD A,0 becomes XOR A, AFh)
+provenance: design; survey (statement part)
+source:
+LD A,0

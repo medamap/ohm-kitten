@@ -1,0 +1,10 @@
+# Below-min probe. -1 is an expression, so Session evaluation decides.
+id: rec-ld-a-minus-1
+suite: architectural-conformance
+class: ld8
+bytes: undetermined
+diagnostics:
+evidence: boundary completion below imm8 min; -1 parses as ExpressionText and Session evaluates it (OHM's -1 handling is unevidenced)
+provenance: design (awaits Session)
+source:
+LD A,-1

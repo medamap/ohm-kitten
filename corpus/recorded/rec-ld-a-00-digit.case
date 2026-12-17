@@ -1,0 +1,10 @@
+# Open digit-sensitivity question. The fixture currently fires; the corpus does not fix it.
+id: rec-ld-a-00-digit
+suite: architectural-conformance
+class: notation-quirks
+bytes: undetermined
+diagnostics:
+evidence: design v1.0 §5.4 letter (10進の0; 00 satisfies) vs digit-count sensitivity OPEN (OHM-0022 issue 4; manual/OBJ confirmation awaited)
+provenance: design (open)
+source:
+LD A,00

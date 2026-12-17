@@ -1,0 +1,10 @@
+# imm8 maximum.
+id: boundary-imm8-max
+suite: architectural-conformance
+class: ld8
+bytes: 3E FF
+diagnostics:
+evidence: refinements §C n(imm8) 8-bit field, max 255; E6 needs value 0, so 255 stays native (3Eh)
+provenance: design-derived
+source:
+LD A,255

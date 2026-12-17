@@ -1,0 +1,10 @@
+# CP r,0 INC/DEC split is unassigned.
+id: rec-cp-b0-incdec
+suite: architectural-conformance
+class: ld16-arith
+bytes: undetermined
+diagnostics:
+evidence: refinements §C lists CP r,0 to INC r / DEC r but the per-register split is unevidenced (OHM-0022 issue 2)
+provenance: design (shape open)
+source:
+CP B,0

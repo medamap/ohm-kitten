@@ -1,0 +1,10 @@
+# imm16 one outside.
+id: boundary-imm16-max-plus-1
+suite: strict-diagnostics
+class: diagnostic
+bytes: empty
+diagnostics: OHM-GEN-003
+evidence: refinements §C nn(imm16 LE) 16-bit field; 65536 overflows to refinements §A OHM-GEN-003 (Out of renge)
+provenance: design-derived
+source:
+LD BC,65536

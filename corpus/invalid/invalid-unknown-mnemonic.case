@@ -1,0 +1,10 @@
+# Unknown mnemonics never parse.
+id: invalid-unknown-mnemonic
+suite: strict-diagnostics
+class: diagnostic
+bytes: empty
+diagnostics: OHM-SYN-001
+evidence: refinements §A OHM-SYN-001 (Syntax error; owner Syntax/Z80.Syntax); unknown-mnemonic mechanism (FOO is not an OHM mnemonic)
+provenance: design-derived
+source:
+FOO A,B

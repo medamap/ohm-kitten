@@ -1,0 +1,13 @@
+# Proposed invalid expectation (one $ENDIF short). Recorded only: adjudicated when Session wiring arrives.
+id: rec-cif-mismatch
+suite: strict-diagnostics
+class: conditional
+bytes: empty
+diagnostics: OHM-CND-001
+evidence: refinements §A OHM-CND-001 (Missing $ENDIF); proposal record, awaits Session
+provenance: design (proposal)
+source:
+$IF 1
+$IF 1
+        RET
+$ENDIF

@@ -1,0 +1,10 @@
+# imm16 minimum (little-endian word).
+id: boundary-imm16-min
+suite: architectural-conformance
+class: ld16-arith
+bytes: 01 00 00
+diagnostics:
+evidence: refinements §C nn(imm16 LE) 16-bit field, min 0 (LD BC opcode 01h per retained_lines_v6 §1-1)
+provenance: design-derived
+source:
+LD BC,0

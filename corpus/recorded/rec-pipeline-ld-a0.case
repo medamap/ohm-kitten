@@ -1,0 +1,13 @@
+# Full-program expectation. Recorded only: needs Session (M5).
+id: rec-pipeline-ld-a0
+suite: historical-compat
+class: notation-quirks
+bytes: AF C9
+diagnostics:
+evidence: design v1.0 §1.1 (ORG $3000 / LABEL: LD A,0 / RET / END emits AF C9)
+provenance: design (awaits Session/M5)
+source:
+        ORG   $3000
+LABEL:  LD    A,0
+        RET
+        END

@@ -1,0 +1,10 @@
+# imm8 one outside.
+id: boundary-imm8-max-plus-1
+suite: strict-diagnostics
+class: diagnostic
+bytes: empty
+diagnostics: OHM-GEN-003
+evidence: refinements §C n(imm8) 8-bit field; 256 overflows to refinements §A OHM-GEN-003 (Out of renge)
+provenance: design-derived
+source:
+LD A,256

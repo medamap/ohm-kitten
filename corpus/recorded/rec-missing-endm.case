@@ -1,0 +1,11 @@
+# Proposed invalid expectation. Recorded only: adjudicated when Session wiring arrives.
+id: rec-missing-endm
+suite: strict-diagnostics
+class: macro
+bytes: empty
+diagnostics: OHM-MAC-001
+evidence: refinements §A OHM-MAC-001 (Missing ENDM); proposal record, awaits Session
+provenance: design (proposal)
+source:
+FOO     MACRO
+        RET

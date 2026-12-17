@@ -1,0 +1,10 @@
+# Lowercase mnemonics need the K switch; the wired harness runs Strict.
+id: invalid-lowercase-strict
+suite: strict-diagnostics
+class: diagnostic
+bytes: empty
+diagnostics: OHM-SYN-001
+evidence: refinements §A OHM-SYN-001 + design v1.0 §6 K switch (AllowLowerCaseMnemonics); harness runs Strict (corpus README)
+provenance: design; harness decision Strict
+source:
+ret

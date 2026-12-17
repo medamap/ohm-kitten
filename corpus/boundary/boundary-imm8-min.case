@@ -1,0 +1,10 @@
+# imm8 minimum (decimal zero fires E6, as the pipeline dictates).
+id: boundary-imm8-min
+suite: architectural-conformance
+class: ld8
+bytes: AF
+diagnostics:
+evidence: refinements §C n(imm8) 8-bit field, min 0; E6 fires on decimal zero (design v1.0 §5.4)
+provenance: design-derived
+source:
+LD A,0

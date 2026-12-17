@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="TngTech.ArchUnitNET.xUnit" Version="0.13.5" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/OhmKitten.AssemblerCore/OhmKitten.AssemblerCore.csproj" />
+    <ProjectReference Include="../../src/OhmKitten.Common/OhmKitten.Common.csproj" />
+    <ProjectReference Include="../../src/OhmKitten.Composition/OhmKitten.Composition.csproj" />
+    <ProjectReference Include="../../src/OhmKitten.CpuAbstraction/OhmKitten.CpuAbstraction.csproj" />
+    <ProjectReference Include="../../src/OhmKitten.Library/OhmKitten.Library.csproj" />
+    <ProjectReference Include="../../src/OhmKitten.Linker/OhmKitten.Linker.csproj" />
+    <ProjectReference Include="../../src/OhmKitten.ObjectIO/OhmKitten.ObjectIO.csproj" />
+    <ProjectReference Include="../../src/OhmKitten.Options/OhmKitten.Options.csproj" />
+    <ProjectReference Include="../../src/OhmKitten.Pure.Cli/OhmKitten.Pure.Cli.csproj" />
+    <ProjectReference Include="../../src/OhmKitten.Symbols/OhmKitten.Symbols.csproj" />
+    <ProjectReference Include="../../src/OhmKitten.Syntax/OhmKitten.Syntax.csproj" />
+  </ItemGroup>
+</Project>

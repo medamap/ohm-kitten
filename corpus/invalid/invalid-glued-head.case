@@ -1,0 +1,10 @@
+# Head and operands split on whitespace only.
+id: invalid-glued-head
+suite: strict-diagnostics
+class: diagnostic
+bytes: empty
+diagnostics: OHM-SYN-001
+evidence: refinements §A OHM-SYN-001; whitespace-split mechanism (LDA,B reads as one unknown head)
+provenance: design-derived
+source:
+LDA,B

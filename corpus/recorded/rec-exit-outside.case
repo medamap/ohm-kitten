@@ -1,0 +1,10 @@
+# Proposed invalid expectation. Recorded only: adjudicated when Session wiring arrives.
+id: rec-exit-outside
+suite: strict-diagnostics
+class: diagnostic
+bytes: empty
+diagnostics: OHM-STR-004
+evidence: refinements §A OHM-STR-004 (Can't EXIT); block context needs the M5 label stack (OHM-0023 issue 13)
+provenance: design (proposal)
+source:
+        EXIT

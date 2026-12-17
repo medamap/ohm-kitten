@@ -1,0 +1,10 @@
+# E6 non-firing spelling ($ prefix).
+id: valid-ld-a-d0
+suite: historical-compat
+class: notation-quirks
+bytes: 3E 00
+diagnostics:
+evidence: design v1.0 §5.4 ($00 spells a non-decimal zero, so E6 does not fire) + §0 (LD A,n opcode 3Eh)
+provenance: design
+source:
+LD A,$00

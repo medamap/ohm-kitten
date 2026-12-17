@@ -1,0 +1,10 @@
+# CP trigger shape is unevidenced (1-operand candidate).
+id: rec-cp-0-1op
+suite: architectural-conformance
+class: ld16-arith
+bytes: undetermined
+diagnostics:
+evidence: refinements §C lists CP A,0 to OR A but the trigger shape is unevidenced (OHM-0022 issue 1)
+provenance: design (shape open)
+source:
+CP 0

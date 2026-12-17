@@ -1,0 +1,10 @@
+# Q is not a register.
+id: invalid-ld-bad-register
+suite: strict-diagnostics
+class: diagnostic
+bytes: empty
+diagnostics: OHM-GEN-005
+evidence: refinements §A OHM-GEN-005 (Illegal register; owner Z80.Syntax); design v1.0 §4.1 register set (A/B/C/.../IXH) has no Q
+provenance: design-derived
+source:
+LD Q,0

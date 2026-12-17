@@ -1,0 +1,10 @@
+# OBJ-backed LD rr,nn pair (little-endian immediate).
+id: valid-ld-de-4efb
+suite: historical-compat
+class: ld16-arith
+bytes: 11 FB 4E
+diagnostics:
+evidence: retained_lines_v6 §1-5 (OBJ $4E8B: LD DE,4EFBh is 11h FBh 4Eh); headed LD rr,imm family attested in survey (statement form: LD DE,0000H)
+provenance: obj; survey (form family)
+source:
+LD DE,4EFBH

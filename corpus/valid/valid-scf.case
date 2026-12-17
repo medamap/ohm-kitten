@@ -1,0 +1,10 @@
+# OBJ-backed single-byte opcode.
+id: valid-scf
+suite: historical-compat
+class: ld16-arith
+bytes: 37
+diagnostics:
+evidence: retained_lines_v6 §1-2 (OBJ $451A: SCF is 37h)
+provenance: obj; survey (statement part)
+source:
+SCF

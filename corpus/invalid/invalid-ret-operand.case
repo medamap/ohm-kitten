@@ -1,0 +1,10 @@
+# RET takes no register operand.
+id: invalid-ret-operand
+suite: strict-diagnostics
+class: diagnostic
+bytes: empty
+diagnostics: OHM-SYN-001
+evidence: refinements §A OHM-SYN-001; operand-kind mismatch mechanism (RET takes no register)
+provenance: design-derived
+source:
+RET A

@@ -1,0 +1,11 @@
+# Proposed invalid expectation. Recorded only: adjudicated when Session wiring arrives.
+id: rec-module-mismatch
+suite: strict-diagnostics
+class: module
+bytes: empty
+diagnostics: OHM-CMD-002
+evidence: refinements §A OHM-CMD-002 (Missing $END); proposal record, awaits Session
+provenance: design (proposal)
+source:
+$BEGIN
+        RET

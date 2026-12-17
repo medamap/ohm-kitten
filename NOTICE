@@ -1,0 +1,15 @@
+OHM-Kitten は、Z80 アセンブラ「OHM-Z80」の互換実装です。
+・OHM-Z80 は、大貫信昭氏によって開発され、『Oh!X』1990年3月号に掲載された、S-OS 上で動作するアセンブラです。
+・OHM-Z80 の著作権は大貫信昭氏にあります。OHM-Z80 は「S-OS アプリケーションフリーソフト化計画」（S-OS "SWORD" の MOOK 化にあたって『Oh!X』誌上で実施された計画）において、著作権を作者に残したまま、プログラムのコピー・配布が許可されました（『Oh!X』1995年2月号の収録予定リストでフリー許可を確認）。
+・OHM-Kitten は、原作者および出版社とは関係のない、互換を目的とした独立の再実装です。
+・本リポジトリの MIT ライセンスは、OHM-Kitten の実装にのみ適用されます。OHM-Z80 自体には適用されません。
+制作： 監督：ぽっぽ／マネージャー：藤堂胡桃／実装担当：雪代 晶、ピック
+
+---
+
+OHM-Kitten is a compatible implementation of the Z80 assembler "OHM-Z80".
+- OHM-Z80 was developed by Nobuaki Onuki and published in the March 1990 issue of Oh!X magazine; it is an assembler that runs on S-OS.
+- The copyright of OHM-Z80 belongs to Nobuaki Onuki. Under the "S-OS Application Freesoft Plan" (a plan carried out in Oh!X magazine in connection with the S-OS "SWORD" MOOK project), copying and distribution of the OHM-Z80 program were permitted while the copyright remained with the author (free-distribution permission confirmed in the planned-contents list in the February 1995 issue of Oh!X).
+- OHM-Kitten is an independent reimplementation created for compatibility purposes and is not affiliated with the original author or the publisher.
+- The MIT License in this repository applies only to the implementation of OHM-Kitten. It does not apply to OHM-Z80 itself.
+Produced by: Director: Poppo / Manager: Kurumi Todo / Implementation: Aki Yukishiro, Pick

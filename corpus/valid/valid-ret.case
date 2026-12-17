@@ -1,0 +1,10 @@
+# Pipeline terminator byte.
+id: valid-ret
+suite: historical-compat
+class: ld16-arith
+bytes: C9
+diagnostics:
+evidence: design v1.0 §1.1 (pipeline emits AF C9; RET is C9h)
+provenance: design; survey (statement part)
+source:
+RET

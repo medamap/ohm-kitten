@@ -1,0 +1,10 @@
+# LD takes two operands.
+id: invalid-ld-arity
+suite: strict-diagnostics
+class: diagnostic
+bytes: empty
+diagnostics: OHM-SYN-001
+evidence: refinements §A OHM-SYN-001; LD patterns are binary (refinements §C operand patterns; all pack LD patterns take two operands)
+provenance: design-derived
+source:
+LD A

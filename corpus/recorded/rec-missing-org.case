@@ -1,0 +1,11 @@
+# Session-level expectation (no ORG in the whole assembly). Recorded only.
+# Same source text as valid-ret/C9, which is the CPU single-statement level: levels differ, see corpus README.
+id: rec-missing-org
+suite: strict-diagnostics
+class: pseudo
+bytes: empty
+diagnostics: OHM-GEN-001
+evidence: refinements §A OHM-GEN-001 (Missing ORG!); proposal record, awaits Session
+provenance: design (proposal)
+source:
+RET

@@ -1,0 +1,10 @@
+# Proposed invalid expectation. Recorded only: adjudicated when Session wiring arrives.
+id: rec-undef-label
+suite: strict-diagnostics
+class: diagnostic
+bytes: empty
+diagnostics: OHM-SYM-002
+evidence: refinements §A OHM-SYM-002 (Undef label); proposal record, awaits Session/Symbols
+provenance: design (proposal)
+source:
+        JP    MISSING
