@@ -392,6 +392,13 @@ internal sealed partial class PackDrivenSessionPassEngine
         private string FixupSymbolText(string name)
         {
             var boundName = _resolver.BoundNames.TryGetValue(name, out var bound) ? bound : name;
+            if (TryGetHiddenLabel(boundName, out var hidden))
+            {
+                return hidden.RelocatablePosition is { } position
+                    ? RelocatableLocationFixupText(position)
+                    : hidden.Address.ToString(CultureInfo.InvariantCulture);
+            }
+
             if (IsRelocatableNamespaceEqu(boundName))
             {
                 return boundName;

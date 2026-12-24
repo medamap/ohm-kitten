@@ -63,22 +63,46 @@ internal sealed partial class PackDrivenSessionPassEngine
 
         private void DefineHiddenLabel(string label)
         {
-            _state.HiddenLabels[label] = _locationCounter;
+            var position = IsCurrentSegmentRelocatable && _currentSegment is not null
+                ? new SegmentPosition(_currentSegment.Id, checked((int)_locationCounter))
+                : (SegmentPosition?)null;
+            _state.HiddenLabels[label] = new HiddenLabelValue(_locationCounter, position);
         }
 
         private bool TryResolveHiddenLabelAddress(string label, out uint address)
         {
-            if (_state.HiddenLabels.TryGetValue(label, out address))
+            if (_state.HiddenLabels.TryGetValue(label, out var hidden))
             {
+                address = hidden.Address;
                 return true;
             }
 
-            if (_pass1State is not null && _pass1State.HiddenLabels.TryGetValue(label, out address))
+            if (_pass1State is not null && _pass1State.HiddenLabels.TryGetValue(label, out hidden))
             {
+                address = hidden.Address;
                 return true;
             }
 
             address = 0;
+            return false;
+        }
+
+        private bool IsRelocatableHiddenLabel(string label) =>
+            TryGetHiddenLabel(label, out var hidden) && hidden.RelocatablePosition.HasValue;
+
+        private bool TryGetHiddenLabel(string label, out HiddenLabelValue hidden)
+        {
+            if (_state.HiddenLabels.TryGetValue(label, out hidden))
+            {
+                return true;
+            }
+
+            if (_pass1State is not null && _pass1State.HiddenLabels.TryGetValue(label, out hidden))
+            {
+                return true;
+            }
+
+            hidden = default;
             return false;
         }
 

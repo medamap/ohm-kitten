@@ -242,6 +242,23 @@ public sealed class NamespaceTests
     }
 
     [Fact]
+    public void StructuredAbsoluteBranchToHiddenLabelUsesFinalLinkAddress()
+    {
+        using var asm = OhmAssembler.Create(builder => builder.AddCpuPack(BuildShippedZ80Pack()));
+        var obj = asm.AssembleToObject(" NAMESPACE CODE\n$JP\nIF A=1 THEN NOP");
+        Assert.True(obj.IsSuccess);
+
+        var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
+            new LinkOptions(LinkMode.IgnoreSingleOrg)
+            {
+                NamespacePlacements = [new NamespacePlacement("CODE", new Address(0x8000))]
+            });
+
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 0xFE, 0x01, 0xC2, 0x06, 0x80, 0x00 }, Assert.Single(linked.Value.Images).CopyBytes());
+    }
+
+    [Fact]
     public void RelativeBranchFromNamespaceToAbsoluteLabelUsesFinalSourceAddress()
     {
         using var asm = OhmAssembler.Create(builder => builder.AddCpuPack(BuildShippedZ80Pack()));

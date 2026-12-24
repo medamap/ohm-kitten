@@ -436,6 +436,8 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
         return code;
     }
 
+    private readonly record struct HiddenLabelValue(uint Address, SegmentPosition? RelocatablePosition);
+
     private sealed class PassState : ISessionPassState
     {
         public PassState(int passNumber)
@@ -454,7 +456,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
 
         public ModuleLinkage ModuleLinkage { get; }
 
-        public Dictionary<string, uint> HiddenLabels { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, HiddenLabelValue> HiddenLabels { get; } = new(StringComparer.Ordinal);
 
         public IReadOnlyList<SessionSymbolSnapshot> Symbols
         {
@@ -488,8 +490,8 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
         private readonly ModuleTracker _modules;
         private readonly ModuleLinkage _linkage;
         private readonly bool _recordReferences;
-        private readonly Dictionary<string, uint>? _currentHidden;
-        private readonly Dictionary<string, uint>? _pass1Hidden;
+        private readonly Dictionary<string, HiddenLabelValue>? _currentHidden;
+        private readonly Dictionary<string, HiddenLabelValue>? _pass1Hidden;
         private SourceLocation? _currentLocation;
         private LineProvenance? _currentProvenance;
 
@@ -499,8 +501,8 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             ModuleTracker modules,
             ModuleLinkage linkage,
             bool recordReferences,
-            Dictionary<string, uint>? currentHidden = null,
-            Dictionary<string, uint>? pass1Hidden = null)
+            Dictionary<string, HiddenLabelValue>? currentHidden = null,
+            Dictionary<string, HiddenLabelValue>? pass1Hidden = null)
         {
             _current = current;
             _pass1 = pass1;
@@ -536,12 +538,12 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             {
                 if (_currentHidden is not null && _currentHidden.TryGetValue(name, out var hVal))
                 {
-                    return ExpressionValue.Resolved(hVal);
+                    return ExpressionValue.Resolved(hVal.Address);
                 }
 
                 if (_pass1Hidden is not null && _pass1Hidden.TryGetValue(name, out hVal))
                 {
-                    return ExpressionValue.Resolved(hVal);
+                    return ExpressionValue.Resolved(hVal.Address);
                 }
 
                 return ExpressionValue.Unresolved();
@@ -2107,7 +2109,8 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             _lastExpressionHasNamespaceRelocation =
                 _resolver.BoundNames.Values.Any(name =>
                     _namespaceLabels.Contains(name)
-                    || IsRelocatableNamespaceEqu(name))
+                    || IsRelocatableNamespaceEqu(name)
+                    || IsRelocatableHiddenLabel(name))
                 || (IsCurrentSegmentRelocatable && ContainsCurrentLocation(parsed.Node));
             if (_lastExpressionHasNamespaceRelocation)
             {
