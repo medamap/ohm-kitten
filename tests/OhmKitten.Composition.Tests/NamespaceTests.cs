@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using OhmKitten.Common.Domain;
+using OhmKitten.CpuAbstraction.Application;
+using OhmKitten.CpuAbstraction.Domain;
 using OhmKitten.Linker.Domain;
 using OhmKitten.ObjectIO.Domain;
 using OhmKitten.Options.Domain;
@@ -11,6 +13,31 @@ public sealed class NamespaceTests
 {
     private static OhmAssembler Create() =>
         OhmAssembler.Create(b => b.AddCpuPack(SessionZ80TestPackFixture.BuildZ80Pack()));
+
+    private static ResolvedCpuPack BuildShippedZ80Pack()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            var path = Path.Combine(directory.FullName, "packs", "z80", "z80.pack.json");
+            if (File.Exists(path))
+            {
+                var services = new ServiceCollection();
+                services.AddCpuAbstraction();
+                using var provider = services.BuildServiceProvider();
+                var reader = provider.GetRequiredService<ICpuPackJsonReader>();
+                var loader = provider.GetRequiredService<ICpuPackLoader>();
+                var pack = reader.Read(File.ReadAllText(path));
+                var resolved = loader.Resolve(pack, Array.Empty<CpuPack>());
+                Assert.True(resolved.Success, string.Join(" | ", resolved.Diagnostics.Select(diagnostic => diagnostic.Message)));
+                return resolved.Resolved!;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new FileNotFoundException("Could not find packs/z80/z80.pack.json.");
+    }
 
     [Fact]
     public void ForwardReferenceAcrossNamespacesUsesFinalAddressAfterObjectRoundTrip()
@@ -173,7 +200,7 @@ public sealed class NamespaceTests
     [Fact]
     public void RelativeBranchFromNamespaceToAbsoluteLabelUsesFinalSourceAddress()
     {
-        using var asm = Create();
+        using var asm = OhmAssembler.Create(builder => builder.AddCpuPack(BuildShippedZ80Pack()));
         var source = """
                  ORG 0x1000
             fixed: NOP
