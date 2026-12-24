@@ -181,6 +181,16 @@ public sealed class NamespaceTests
     }
 
     [Fact]
+    public void AbsoluteNamespaceEquUsedAsBitIndexDoesNotCreateRelocation()
+    {
+        using var asm = OhmAssembler.Create(builder => builder.AddCpuPack(BuildShippedZ80Pack()));
+        var result = asm.Assemble(" NAMESPACE CODE\nINDEX EQU 1\nBIT INDEX,B");
+
+        Assert.True(result.Success, string.Join(" | ", result.Diagnostics.Select(diagnostic => diagnostic.Message)));
+        Assert.Equal(new byte[] { 0xCB, 0x48 }, result.Image.ToArray());
+    }
+
+    [Fact]
     public void CurrentLocationInNamespaceUsesFinalLinkAddress()
     {
         using var asm = Create();

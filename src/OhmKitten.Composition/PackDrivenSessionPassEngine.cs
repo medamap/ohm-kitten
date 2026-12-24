@@ -716,6 +716,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
         public void Run(IReadOnlyList<ExpandedLineNode> lines)
         {
             CollectKnownSymbols(lines);
+            PruneNonRelocatableNamespaceEquExpressions();
 
             for (var i = 0; i < lines.Count && !_ended && !_bridge.AbortedByBatchStop; i++)
             {
@@ -1396,6 +1397,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             _knownSymbols.Clear();
             var modules = new ModuleTracker();
             string? group = null;
+            var currentSegmentRelocatable = false;
             var options = new PseudoInstructionParserOptions(
                 _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.ColonAsDataSeparator),
                 _request.Configuration.StringLiteralEncodingCodePage);
@@ -1404,7 +1406,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                 var line = expanded.Line;
                 if (line.HasSymbol)
                 {
-                    IndexDefinition(expanded, group, modules);
+                    IndexDefinition(expanded, group, modules, currentSegmentRelocatable);
                 }
 
                 foreach (var stmt in line.Statements)
@@ -1416,6 +1418,11 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                         if (pseudo.Node.Kind == PseudoInstructionKind.Namespace && ValidNamespace(pseudo.Node))
                         {
                             group = pseudo.Node.Operands[0].Text;
+                            currentSegmentRelocatable = true;
+                        }
+                        else if (pseudo.Node.Kind == PseudoInstructionKind.Org)
+                        {
+                            currentSegmentRelocatable = false;
                         }
                     }
 
@@ -2096,7 +2103,9 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             var ctx = new ExpressionEvaluationContext(_locationCounter, _resolver, (uint)loc.Line);
             var eval = _engine._expressionEvaluator.Evaluate(parsed.Node, ctx);
             _lastExpressionHasNamespaceRelocation =
-                _resolver.BoundNames.Values.Any(name => _namespaceLabels.Contains(name) || _namespaceEquNames.Contains(name))
+                _resolver.BoundNames.Values.Any(name =>
+                    _namespaceLabels.Contains(name)
+                    || IsRelocatableNamespaceEqu(name))
                 || (IsCurrentSegmentRelocatable && ContainsCurrentLocation(parsed.Node));
             if (_lastExpressionHasNamespaceRelocation)
             {
