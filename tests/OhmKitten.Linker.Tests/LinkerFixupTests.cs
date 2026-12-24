@@ -60,6 +60,22 @@ public sealed class LinkerFixupTests
     }
 
     [Fact]
+    public void LegacyCurrentLocationMarkerWithSuffixUsesSourceSegment()
+    {
+        var linker = LinkFixtures.DefaultLinker();
+        var objects = LinkFixtures.Object(
+            new[] { LinkFixtures.AbsSegment("code", 0x100, 0x00, 0x00) },
+            fixups: new[] { LinkFixtures.AbsFixup("code", 0, "..__LLOC_0_1") });
+
+        var result = linker.Link(
+            new[] { LinkFixtures.Named("only", objects) },
+            LinkFixtures.Request(LinkPlacementMode.RespectAllOrg));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(new byte[] { 0x00, 0x01 }, result.Value.Images[0].CopyBytes());
+    }
+
+    [Fact]
     public void RelativeForwardPatchesDistance()
     {
         var linker = LinkFixtures.DefaultLinker();

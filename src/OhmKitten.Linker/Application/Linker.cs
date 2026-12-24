@@ -609,9 +609,18 @@ public sealed class Linker : ILinker
             }
 
             var segmentIdStart = markerStart + RelocatableLocationMarkerPrefix.Length;
-            var separator = expressionText.IndexOf('_', segmentIdStart);
-            var hasSegmentId = separator > segmentIdStart;
-            var offsetStart = hasSegmentId ? separator + 1 : segmentIdStart;
+            var segmentIdEnd = segmentIdStart;
+            while (segmentIdEnd < expressionText.Length && char.IsAsciiLetterOrDigit(expressionText[segmentIdEnd]))
+            {
+                segmentIdEnd++;
+            }
+
+            var hasSegmentId = segmentIdEnd > segmentIdStart
+                && char.IsAsciiLetter(expressionText[segmentIdStart])
+                && segmentIdEnd + 1 < expressionText.Length
+                && expressionText[segmentIdEnd] == '_'
+                && char.IsAsciiDigit(expressionText[segmentIdEnd + 1]);
+            var offsetStart = hasSegmentId ? segmentIdEnd + 1 : segmentIdStart;
             var offsetEnd = offsetStart;
             while (offsetEnd < expressionText.Length && char.IsAsciiDigit(expressionText[offsetEnd]))
             {
@@ -646,7 +655,7 @@ public sealed class Linker : ILinker
             symbols ??= CopySymbols(exports);
             var marker = expressionText[markerStart..markerEnd];
             var targetSegment = hasSegmentId
-                ? FindSegment(owner, new SegmentId(expressionText[segmentIdStart..separator]))
+                ? FindSegment(owner, new SegmentId(expressionText[segmentIdStart..segmentIdEnd]))
                 : sourceSegment;
             symbols[marker] = startsBySegment[targetSegment] + offset;
             searchFrom = markerEnd;
