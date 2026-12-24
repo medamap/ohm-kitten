@@ -2126,7 +2126,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             if (_resolver.UnresolvedExternSymbols.Count > 0)
             {
                 isExtern = true;
-                externExpression = text.Trim();
+                externExpression = FixupText(parsed.Node, loc);
                 value = 0;
                 return true;
             }

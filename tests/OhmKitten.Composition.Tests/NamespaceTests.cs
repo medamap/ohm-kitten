@@ -285,6 +285,30 @@ public sealed class NamespaceTests
         Assert.Equal(new byte[] { 0x02, 0x80 }, Assert.Single(linked.Value.Images).CopyBytes());
     }
 
+    [Fact]
+    public void ExternalNamespaceReferenceInlinesPrivateConstantAddend()
+    {
+        using var asm = Create();
+        var data = asm.AssembleToObject(" NAMESPACE DATA\nitem: DB 0");
+        var code = asm.AssembleToObject("COUNT EQU 2\n NAMESPACE CODE\n DW DATA::item+COUNT");
+        Assert.True(data.IsSuccess);
+        Assert.True(code.IsSuccess);
+
+        var linked = asm.Link(
+            [new NamedSourceObject("data", data.Value), new NamedSourceObject("code", code.Value)],
+            new LinkOptions(LinkMode.IgnoreSingleOrg)
+            {
+                NamespacePlacements =
+                [
+                    new NamespacePlacement("CODE", new Address(0x8000)),
+                    new NamespacePlacement("DATA", new Address(0x9000))
+                ]
+            });
+
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 0x02, 0x90 }, linked.Value.Images.Single(image => image.StartAddress.Value == 0x8000).CopyBytes());
+    }
+
     [Theory]
     [InlineData(" NAMESPACE")]
     [InlineData(" NAMESPACE 12")]
