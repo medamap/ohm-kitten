@@ -17,6 +17,7 @@
     <ProjectReference Include="../../src/OhmKitten.AssemblerCore/OhmKitten.AssemblerCore.csproj" />
     <ProjectReference Include="../../src/OhmKitten.Common/OhmKitten.Common.csproj" />
     <ProjectReference Include="../../src/OhmKitten.Composition/OhmKitten.Composition.csproj" />
+    <ProjectReference Include="../../src/OhmKitten.Native/OhmKitten.Native.csproj" />
     <ProjectReference Include="../../src/OhmKitten.CpuAbstraction/OhmKitten.CpuAbstraction.csproj" />
     <ProjectReference Include="../../src/OhmKitten.Library/OhmKitten.Library.csproj" />
     <ProjectReference Include="../../src/OhmKitten.Linker/OhmKitten.Linker.csproj" />

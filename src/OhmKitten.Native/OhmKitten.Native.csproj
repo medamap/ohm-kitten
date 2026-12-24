@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../OhmKitten.Composition/OhmKitten.Composition.csproj" />
+    <EmbeddedResource Include="../../packs/z80/z80.pack.json" LogicalName="z80.pack.json" />
+    <None Update="ohm_kitten.h" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

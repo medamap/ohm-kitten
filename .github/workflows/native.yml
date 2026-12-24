@@ -1,0 +1,70 @@
+name: Native ABI
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+            ext: so
+          - os: windows-2022
+            rid: win-x64
+            ext: dll
+          - os: macos-15
+            rid: osx-arm64
+            ext: dylib
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish shared library
+        run: dotnet publish src/OhmKitten.Native -c Release -r ${{ matrix.rid }} -o out
+      - name: Include Windows import library
+        if: runner.os == 'Windows'
+        run: Copy-Item src/OhmKitten.Native/bin/Release/net10.0/win-x64/native/OhmKitten.Native.lib out/
+      - name: Check exports and size
+        shell: bash
+        run: |
+          lib=out/OhmKitten.Native.${{ matrix.ext }}
+          wc -c "$lib"
+          case "$RUNNER_OS" in
+            Linux) nm -D --defined-only "$lib" ;;
+            macOS) nm -gU "$lib" ;;
+            Windows) llvm-readobj --coff-exports "$lib" ;;
+          esac > symbols.txt
+          for symbol in ohm_assemble ohm_free; do
+            grep -E "[[:space:]]_?$symbol(@@[^ ]+)?$" symbols.txt
+          done
+      - name: Run C client and ABI tests
+        if: runner.os == 'Linux'
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -Iout samples/native/assemble.c -Lout -l:OhmKitten.Native.so -Wl,-rpath,'$ORIGIN' -o out/sample
+          ./out/sample | tee actual.txt
+          grep -Fx '8000: 3E 2A C9' actual.txt
+          cc -std=c11 -Wall -Wextra -Werror -Iout tests/native/abi.c -Lout -l:OhmKitten.Native.so -Wl,-rpath,'$ORIGIN' -o out/abi
+          ./out/abi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OhmKitten.Native-${{ matrix.rid }}
+          path: |
+            out/OhmKitten.Native.${{ matrix.ext }}
+            out/OhmKitten.Native.lib
+            out/ohm_kitten.h
+      - name: Run solution tests
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          dotnet test OhmKitten.sln -c Release > tests.log || { cat tests.log; exit 1; }
+          grep 'Passed!' tests.log
+          wc -c out/OhmKitten.Native.so
+          cat actual.txt
