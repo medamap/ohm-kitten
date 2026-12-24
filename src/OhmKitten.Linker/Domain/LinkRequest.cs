@@ -11,6 +11,13 @@ namespace OhmKitten.Linker.Domain;
 public sealed class LinkRequest : IEquatable<LinkRequest>
 {
     private readonly IReadOnlyList<string> _concatenationOrder;
+    private readonly IReadOnlyList<NamespacePlacement> _placements = Array.Empty<NamespacePlacement>();
+
+    public IReadOnlyList<NamespacePlacement> NamespacePlacements
+    {
+        get => _placements;
+        init => _placements = NamespacePlacement.Snapshot(value);
+    }
 
     public LinkRequest(
         LinkPlacementMode mode,
@@ -58,6 +65,7 @@ public sealed class LinkRequest : IEquatable<LinkRequest>
 
     public bool Equals(LinkRequest? other) =>
         other is not null
+        && NamespacePlacements.SequenceEqual(other.NamespacePlacements)
         && Mode == other.Mode
         && string.Equals(FirstSourceName, other.FirstSourceName, StringComparison.Ordinal)
         && string.Equals(EntryLabel, other.EntryLabel, StringComparison.Ordinal)
@@ -70,6 +78,11 @@ public sealed class LinkRequest : IEquatable<LinkRequest>
     {
         var hash = new HashCode();
         hash.Add(Mode);
+        foreach (var placement in NamespacePlacements)
+        {
+            hash.Add(placement);
+        }
+
         hash.Add(FirstSourceName, StringComparer.Ordinal);
         hash.Add(EntryLabel, StringComparer.Ordinal);
         hash.Add(EntryAddress);

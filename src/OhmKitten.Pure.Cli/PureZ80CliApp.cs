@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using OhmKitten.AssemblerCore.Application;
@@ -107,13 +108,19 @@ public static class PureZ80CliApp
             SourceTextEncoding = parsed.SourceEncoding,
             AllowLowerCaseMnemonics = parsed.AllowLowerCaseMnemonics,
             AllowMultiStatement = false,
+            StrictNamespaces = parsed.StrictNamespaces,
         };
 
         var sessionConfig = SessionOptionsMapper.ToSessionConfiguration(
             options,
             dialectId: SessionOptionsMapper.PureZ80DialectId);
 
-        using var assembler = OhmAssembler.Create(b => b.AddCpuPack(pack));
+        var linkOptions = new LinkOptions(LinkMode.RespectAllOrg)
+        {
+            NamespacePlacements = parsed.Placements
+        };
+        using var assembler = OhmAssembler.Create(b => b.AddCpuPack(pack)
+            .ConfigureServices(services => services.AddSingleton(SessionOptionsMapper.ToLinkRequest(linkOptions))));
         var entryName = Path.GetFileName(inputPath);
         var result = assembler.Facade.Assemble(sourceText, entryName, sessionConfig);
 
@@ -125,7 +132,20 @@ public static class PureZ80CliApp
 
         try
         {
-            WriteBytesWithParentDirectory(outputPath, result.Image.ToArray());
+            var bytes = result.Image.ToArray();
+            if (parsed.Placements.Count > 0 && result.PlacedImages.Count > 1)
+            {
+                // A raw file has no address records. Preserve gaps between placed groups.
+                var start = result.PlacedImages[0].StartAddress.Value;
+                var last = result.PlacedImages[^1];
+                bytes = new byte[last.StartAddress.Value + last.Length - start];
+                foreach (var image in result.PlacedImages)
+                {
+                    image.Bytes.Span.CopyTo(bytes.AsSpan(image.StartAddress.Value - start));
+                }
+            }
+
+            WriteBytesWithParentDirectory(outputPath, bytes);
 
             if (parsed.ListPath is not null && result.Listing is not null)
             {
@@ -240,6 +260,9 @@ public static class PureZ80CliApp
         writer.WriteLine($"  {ProductName} <input.asm> <output.bin> [options]");
         writer.WriteLine();
         writer.WriteLine("Options:");
+        writer.WriteLine("  --strict-namespaces         Require qualified symbol references");
+        writer.WriteLine("  --org GROUP=ADDRESS         Set namespace origin (decimal or 0x hex)");
+        writer.WriteLine("  --alignment GROUP=N         Align namespace start upwards to N bytes");
         writer.WriteLine("  -o, --output <file>         Output binary file path (default: <input>.bin)");
         writer.WriteLine("  -l, --list <file>           Write assembly listing to <file>");
         writer.WriteLine("  -k, --lowercase             Allow lowercase mnemonics and register names");
@@ -277,6 +300,8 @@ public static class PureZ80CliApp
         string? listPath = null;
         string? packPath = null;
         bool allowLower = false;
+        bool strict = false;
+        var placements = new Dictionary<string, NamespacePlacement>(StringComparer.Ordinal);
         TextEncoding encoding = TextEncoding.Utf8;
 
         for (var i = 0; i < args.Length; i++)
@@ -285,6 +310,20 @@ public static class PureZ80CliApp
             switch (arg)
             {
                 case "-h":
+                case "--strict-namespaces":
+                    strict = true;
+                    break;
+
+                case "--org":
+                case "--alignment":
+                    if (++i >= args.Length || !TrySetPlacement(arg, args[i], placements))
+                    {
+                        error = $"option '{arg}' requires GROUP=VALUE.";
+                        return false;
+                    }
+
+                    break;
+
                 case "--help":
                     result = new ParsedArgs { ShowHelp = true };
                     return true;
@@ -393,6 +432,8 @@ public static class PureZ80CliApp
         result = new ParsedArgs
         {
             InputPath = inputPath,
+            StrictNamespaces = strict,
+            Placements = placements.Values.ToArray(),
             OutputPath = outputPath,
             ListPath = listPath,
             PackPath = packPath,
@@ -402,8 +443,39 @@ public static class PureZ80CliApp
         return true;
     }
 
+    private static bool TrySetPlacement(string option, string assignment,
+        Dictionary<string, NamespacePlacement> placements)
+    {
+        var parts = assignment.Split('=', 2);
+        if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[0])) return false;
+
+        var hex = parts[1].StartsWith("0x", StringComparison.OrdinalIgnoreCase);
+        if (!int.TryParse(hex ? parts[1][2..] : parts[1], hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None,
+            CultureInfo.InvariantCulture, out var value) || value < 0)
+        {
+            return false;
+        }
+
+        var name = parts[0];
+        placements.TryGetValue(name, out var previous);
+        if (option == "--org")
+        {
+            if (!Address.TryCreate(value, out var origin)) return false;
+            placements[name] = new NamespacePlacement(name, origin, previous?.Alignment ?? 1);
+        }
+        else
+        {
+            if (value == 0) return false;
+            placements[name] = new NamespacePlacement(name, previous?.Origin, value);
+        }
+
+        return true;
+    }
+
     private readonly struct ParsedArgs
     {
+        public bool StrictNamespaces { get; init; }
+        public IReadOnlyList<NamespacePlacement> Placements { get; init; }
         public bool ShowHelp { get; init; }
         public bool ShowVersion { get; init; }
         public string? InputPath { get; init; }

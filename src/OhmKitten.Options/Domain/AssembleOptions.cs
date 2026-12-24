@@ -3,6 +3,8 @@ namespace OhmKitten.Options.Domain;
 /// <summary>Immutable configuration values for an assembly operation.</summary>
 public sealed record AssembleOptions
 {
+    public bool StrictNamespaces { get; init; }
+
     private CpuId _cpu = CpuId.Z80;
     private TextEncoding _sourceTextEncoding = TextEncoding.Utf8;
     private TextEncoding _stringLiteralEncoding = TextEncoding.ShiftJis;

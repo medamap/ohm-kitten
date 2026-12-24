@@ -22,6 +22,17 @@ public sealed class PureZ80CliTests : IDisposable
     }
 
     [Fact]
+    public void NamespaceOptionsPlaceAndPatchQualifiedWords()
+    {
+        var source = WriteSource("ns.asm", " NAMESPACE DATA\nitem: DW DATA::item");
+        var output = Path.Combine(_tempDir, "ns.bin");
+        var (exit, _, errors) = RunCli(source, "-o", output, "--strict-namespaces",
+            "--alignment", "DATA=16", "--org", "DATA=0x1001");
+        Assert.True(exit == PureZ80CliApp.ExitSuccess, errors);
+        Assert.Equal(new byte[] { 0x10, 0x10 }, File.ReadAllBytes(output));
+    }
+
+    [Fact]
     public void StandardZ80Sample_AssemblesToExactExpectedBytes()
     {
         // Standard Zilog Z80 sample with immediates, register transfers,

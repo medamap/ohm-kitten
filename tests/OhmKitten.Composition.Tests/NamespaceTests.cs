@@ -1,0 +1,111 @@
+using Microsoft.Extensions.DependencyInjection;
+using OhmKitten.Common.Domain;
+using OhmKitten.Linker.Domain;
+using OhmKitten.ObjectIO.Domain;
+using OhmKitten.Options.Domain;
+using Xunit;
+
+namespace OhmKitten.Composition.Tests;
+
+public sealed class NamespaceTests
+{
+    private static OhmAssembler Create() =>
+        OhmAssembler.Create(b => b.AddCpuPack(SessionZ80TestPackFixture.BuildZ80Pack()));
+
+    [Fact]
+    public void ForwardReferenceAcrossNamespacesUsesFinalAddressAfterObjectRoundTrip()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject("""
+                NAMESPACE CODE
+                JP target
+                DW target+1
+                NAMESPACE DATA
+            target: DB 42
+            """);
+        Assert.True(obj.IsSuccess);
+        var services = new ServiceCollection();
+        services.AddOhmComposition([SessionZ80TestPackFixture.BuildZ80Pack()]);
+        using var provider = services.BuildServiceProvider();
+        var format = provider.GetRequiredService<ISourceObjectFormat>();
+        var decoded = format.Read(format.Write(obj.Value));
+        Assert.True(decoded.IsSuccess);
+
+        var linked = asm.Link([new NamedSourceObject("main", decoded.Value)],
+            new LinkOptions(LinkMode.RespectAllOrg)
+            {
+                NamespacePlacements = [new NamespacePlacement("DATA", new Address(0x1231), 16)]
+            });
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(0x1240L, linked.Value.Symbols["DATA::target"]);
+        Assert.Equal(new byte[] { 0xC3, 0x40, 0x12, 0x41, 0x12 }, linked.Value.Images[0].CopyBytes());
+        Assert.Equal(new byte[] { 42 }, linked.Value.Images[1].CopyBytes());
+    }
+
+    [Fact]
+    public void LaterDefinitionMakesUnqualifiedReferenceAmbiguous()
+    {
+        using var asm = Create();
+        var result = asm.Assemble("""
+                NAMESPACE ONE
+            item: DW item
+                NAMESPACE TWO
+            item: DB 1
+            """);
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("Ambiguous"));
+    }
+
+    [Fact]
+    public void StrictRequiresQualificationEvenWithinOneFile()
+    {
+        using var asm = Create();
+        var strict = new AssembleOptions { StrictNamespaces = true };
+        var bad = asm.Assemble(" NAMESPACE CODE\nstart: DW start", options: strict);
+        Assert.Contains(bad.Diagnostics, d => d.Message.Contains("Unknown Operand Namespace"));
+        var good = asm.Assemble(" ORG 256\nCODE::start: DW CODE::start", options: strict);
+        Assert.True(good.Success);
+        Assert.Equal(new byte[] { 0, 1 }, good.Image.ToArray());
+    }
+
+    [Fact]
+    public void IncludedFileRequiresQualification()
+    {
+        using var asm = Create();
+        var sources = new Dictionary<string, string>
+        {
+            ["main"] = " NAMESPACE CODE\n DW value\n $INCLUDE data.inc",
+            ["data.inc"] = " NAMESPACE DATA\nvalue: DB 5"
+        };
+        var result = asm.Assemble(sources, "main");
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("Unknown Operand Namespace"));
+        sources["main"] = sources["main"].Replace("DW value", "DW DATA::value");
+        Assert.Equal(new byte[] { 2, 0, 5 }, asm.Assemble(sources, "main").Image.ToArray());
+    }
+
+    [Fact]
+    public void QualifiedImportsAndRepeatedFragmentsLinkInOrder()
+    {
+        using var asm = Create();
+        var first = asm.AssembleToObject(" NAMESPACE CODE\n DW CODE::dest", "first");
+        var second = asm.AssembleToObject(" NAMESPACE CODE\ndest: DB 9", "second");
+        Assert.True(first.IsSuccess);
+        Assert.True(second.IsSuccess);
+        var linked = asm.Link([new NamedSourceObject("first", first.Value), new NamedSourceObject("second", second.Value)],
+            new LinkOptions(LinkMode.IgnoreSingleOrg)
+            {
+                NamespacePlacements = [new NamespacePlacement("CODE", new Address(0x1000), 256)]
+            });
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 2, 16, 9 }, Assert.Single(linked.Value.Images).CopyBytes());
+    }
+
+    [Theory]
+    [InlineData(" NAMESPACE")]
+    [InlineData(" NAMESPACE 12")]
+    [InlineData(" NAMESPACE A,B")]
+    public void InvalidDeclarationsFail(string source)
+    {
+        using var asm = Create();
+        Assert.False(asm.Assemble(source).Success);
+    }
+}

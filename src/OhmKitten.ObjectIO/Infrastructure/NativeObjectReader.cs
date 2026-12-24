@@ -318,6 +318,15 @@ internal static class NativeObjectReader
                     }
 
                     break;
+                case ObjectFormatConstants.PlacementNamespace:
+                    if (!TryReadString(ref reader, out group, out var invalidName))
+                    {
+                        return Result<DecodedSegment[]>.Failure(invalidName
+                            ? ObjectFormatErrors.BadString()
+                            : ObjectFormatErrors.BadSectionLength(ObjectFormatConstants.SectionSegments));
+                    }
+
+                    break;
                 case ObjectFormatConstants.PlacementRelocatable:
                     var badGroup = false;
                     var badEntry = false;
@@ -747,6 +756,7 @@ internal static class NativeObjectReader
         {
             ObjectFormatConstants.PlacementUnassigned => SegmentPlacement.Unassigned,
             ObjectFormatConstants.PlacementAbsolute => SegmentPlacement.AtAddress(new Address((ushort)segment.Address)),
+            ObjectFormatConstants.PlacementNamespace => SegmentPlacement.ForNamespace(segment.Group!),
             ObjectFormatConstants.PlacementRelocatable => SegmentPlacement.Relocatable(
                 segment.Group!, segment.Entry!, (int)segment.Alignment),
             _ => throw new ArgumentOutOfRangeException(nameof(segment)),
