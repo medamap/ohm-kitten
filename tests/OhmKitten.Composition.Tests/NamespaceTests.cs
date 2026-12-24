@@ -208,6 +208,23 @@ public sealed class NamespaceTests
     }
 
     [Fact]
+    public void NamespaceLabelDistanceEquAllocatesDsSpace()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject(" NAMESPACE DATA\nstart: DB 7\nfinish: DB 8\nspan EQU finish-start\nDS span");
+        Assert.True(obj.IsSuccess);
+
+        var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
+            new LinkOptions(LinkMode.IgnoreSingleOrg)
+            {
+                NamespacePlacements = [new NamespacePlacement("DATA", new Address(0x8000))]
+            });
+
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 7, 8, 0 }, Assert.Single(linked.Value.Images).CopyBytes());
+    }
+
+    [Fact]
     public void CurrentLocationInNamespaceUsesFinalLinkAddress()
     {
         using var asm = Create();

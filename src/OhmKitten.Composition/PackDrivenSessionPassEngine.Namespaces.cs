@@ -159,8 +159,14 @@ internal sealed partial class PackDrivenSessionPassEngine
                 case ExpressionNodeKind.UnaryOperation:
                     return NamespaceEquExpressionHasRelocation(node.Operand!, sourceName, expandingEqus);
                 case ExpressionNodeKind.BinaryOperation:
-                    return NamespaceEquExpressionHasRelocation(node.Left!, sourceName, expandingEqus)
-                        || NamespaceEquExpressionHasRelocation(node.Right!, sourceName, expandingEqus);
+                    var leftIsRelocatable = NamespaceEquExpressionHasRelocation(node.Left!, sourceName, expandingEqus);
+                    var rightIsRelocatable = NamespaceEquExpressionHasRelocation(node.Right!, sourceName, expandingEqus);
+                    return node.OperatorToken switch
+                    {
+                        "+" => leftIsRelocatable != rightIsRelocatable,
+                        "-" => leftIsRelocatable && !rightIsRelocatable,
+                        _ => leftIsRelocatable || rightIsRelocatable,
+                    };
                 default:
                     return false;
             }

@@ -1092,7 +1092,8 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                         var isNamespaceRelocationEqu = node.Kind == PseudoInstructionKind.Equ
                             && _lastExpressionHasNamespaceRelocation
                             && !_state.ModuleTracker.IsModuleOpen
-                            && ScopedName.Parse(symbolKey).IsQualified;
+                            && ScopedName.Parse(symbolKey).IsQualified
+                            && IsRelocatableNamespaceEqu(symbolKey);
                         DefineSymbol(line.Symbol!, kind, isNamespaceRelocationEqu ? 0 : symVal, line.Location, provenance);
                         if (isNamespaceRelocationEqu
                             && equIsExtern
