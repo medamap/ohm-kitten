@@ -177,10 +177,10 @@ public sealed class NamespaceTests
         var obj = asm.AssembleToObject("""
                  ORG 0x1000
             fixed: NOP
-                 NAMESPACE CODE
+            NAMESPACE CODE
                  JR fixed
             """);
-        Assert.True(obj.IsSuccess);
+        Assert.True(obj.IsSuccess, string.Join(" | ", obj.Diagnostics.Select(diagnostic => diagnostic.Message)));
 
         var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
             new LinkOptions(LinkMode.RespectAllOrg)
