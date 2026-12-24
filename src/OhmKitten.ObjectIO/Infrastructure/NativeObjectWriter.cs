@@ -68,6 +68,10 @@ internal static class NativeObjectWriter
                 payload.WriteByte(ObjectFormatConstants.PlacementAbsolute);
                 payload.WriteUInt32(startAddress.Value);
                 break;
+            case SegmentPlacementKind.Relocatable when placement.EntryLabel is null:
+                payload.WriteByte(ObjectFormatConstants.PlacementNamespace);
+                payload.WriteString(placement.GroupName!);
+                break;
             case SegmentPlacementKind.Relocatable:
                 payload.WriteByte(ObjectFormatConstants.PlacementRelocatable);
                 payload.WriteString(placement.GroupName!);

@@ -22,6 +22,42 @@ public sealed class PureZ80CliTests : IDisposable
     }
 
     [Fact]
+    public void NamespaceOptionsPlaceAndPatchQualifiedWords()
+    {
+        var source = WriteSource("ns.asm", " NAMESPACE DATA\nitem: DW DATA::item");
+        var output = Path.Combine(_tempDir, "ns.bin");
+        var (exit, _, errors) = RunCli(source, "-o", output, "--strict-namespaces",
+            "--alignment", "DATA=16", "--org", "DATA=0x1001");
+        Assert.True(exit == PureZ80CliApp.ExitSuccess, errors);
+        Assert.Equal(new byte[] { 0x10, 0x10 }, File.ReadAllBytes(output));
+    }
+
+    [Theory]
+    [InlineData("CODE::finish - DATA::start")]
+    [InlineData("CODE::finish + DATA::start")]
+    [InlineData("10 - CODE::finish")]
+    [InlineData("CODE::finish - DATA::start + 1")]
+    public void InvalidNamespaceEquFailsBeforeWritingOutput(string expression)
+    {
+        var source = WriteSource("difference.asm", $"""
+                NAMESPACE DATA
+            start: DB 7
+                NAMESPACE CODE
+            finish: NOP
+            span EQU {expression}
+                DW span
+            """);
+        var output = Path.Combine(_tempDir, "difference.bin");
+
+        var (exit, _, errors) = RunCli(source, "-o", output,
+            "--org", "DATA=0x8000", "--org", "CODE=0x8100");
+
+        Assert.Equal(PureZ80CliApp.ExitAssemblyError, exit);
+        Assert.Contains("A namespace EQU must resolve to one relocatable label plus an absolute value.", errors);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
     public void StandardZ80Sample_AssemblesToExactExpectedBytes()
     {
         // Standard Zilog Z80 sample with immediates, register transfers,
@@ -191,6 +227,11 @@ public sealed class PureZ80CliTests : IDisposable
         Assert.Contains("Usage:", helpOut);
         Assert.Contains("Exit codes:", helpOut);
         Assert.Equal(string.Empty, helpErr);
+
+        var (shortHelpCode, shortHelpOut, shortHelpErr) = RunCli("-h");
+        Assert.Equal(PureZ80CliApp.ExitSuccess, shortHelpCode);
+        Assert.Contains("Usage:", shortHelpOut);
+        Assert.Equal(string.Empty, shortHelpErr);
 
         var (verCode, verOut, verErr) = RunCli("--version");
         Assert.Equal(PureZ80CliApp.ExitSuccess, verCode);

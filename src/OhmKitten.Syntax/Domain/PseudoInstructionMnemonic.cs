@@ -1,7 +1,7 @@
 namespace OhmKitten.Syntax.Domain;
 
 /// <summary>
-/// Matches statement head tokens against the nine common pseudo-instruction
+/// Matches statement head tokens against the common pseudo-instruction
 /// names with an ASCII-only case-insensitive comparison (design §5.1 forbids
 /// culture-dependent casing; the K switch speaks of mnemonics only, so whether
 /// it governs these names stays an open point and matching accepts any ASCII case).
@@ -12,6 +12,12 @@ public static class PseudoInstructionMnemonic
     {
         if (token is not null)
         {
+            if (EqualsAsciiIgnoreCase(token, "NAMESPACE"))
+            {
+                kind = PseudoInstructionKind.Namespace;
+                return true;
+            }
+
             if (EqualsAsciiIgnoreCase(token, "ORG"))
             {
                 kind = PseudoInstructionKind.Org;
@@ -73,6 +79,7 @@ public static class PseudoInstructionMnemonic
 
     public static string CanonicalName(PseudoInstructionKind kind) => kind switch
     {
+        PseudoInstructionKind.Namespace => "NAMESPACE",
         PseudoInstructionKind.Org => "ORG",
         PseudoInstructionKind.Offset => "OFFSET",
         PseudoInstructionKind.Db => "DB",

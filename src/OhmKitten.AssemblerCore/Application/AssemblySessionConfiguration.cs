@@ -3,6 +3,8 @@ namespace OhmKitten.AssemblerCore.Application;
 /// <summary>Immutable per-session configuration supplied to <see cref="IAssemblySession"/>.</summary>
 public sealed class AssemblySessionConfiguration
 {
+    public bool StrictNamespaces { get; init; }
+
     public const string DefaultCredits = "原作者：大貫信昭（OHM-Z80）、監督：ぽっぽ、マネージャー：藤堂胡桃、実装担当：雪代 晶、ピック";
     public const string DefaultDialectId = "ohm-z80";
     public const int DefaultSourceEncodingCodePage = 65001; // UTF-8 (Q4)

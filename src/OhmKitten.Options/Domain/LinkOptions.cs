@@ -6,6 +6,13 @@ namespace OhmKitten.Options.Domain;
 public sealed class LinkOptions : IEquatable<LinkOptions>
 {
     private readonly IReadOnlyList<string> _concatenationOrder;
+    private readonly IReadOnlyList<NamespacePlacement> _placements = Array.Empty<NamespacePlacement>();
+
+    public IReadOnlyList<NamespacePlacement> NamespacePlacements
+    {
+        get => _placements;
+        init => _placements = NamespacePlacement.Snapshot(value);
+    }
 
     public LinkOptions(
         LinkMode mode,
@@ -53,6 +60,7 @@ public sealed class LinkOptions : IEquatable<LinkOptions>
 
     public bool Equals(LinkOptions? other) =>
         other is not null
+        && NamespacePlacements.SequenceEqual(other.NamespacePlacements)
         && Mode == other.Mode
         && string.Equals(FirstSourceName, other.FirstSourceName, StringComparison.Ordinal)
         && string.Equals(EntryLabel, other.EntryLabel, StringComparison.Ordinal)
@@ -65,6 +73,11 @@ public sealed class LinkOptions : IEquatable<LinkOptions>
     {
         var hash = new HashCode();
         hash.Add(Mode);
+        foreach (var placement in NamespacePlacements)
+        {
+            hash.Add(placement);
+        }
+
         hash.Add(FirstSourceName, StringComparer.Ordinal);
         hash.Add(EntryLabel, StringComparer.Ordinal);
         hash.Add(EntryAddress);

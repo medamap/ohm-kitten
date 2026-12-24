@@ -1,6 +1,6 @@
 namespace OhmKitten.Syntax.Domain;
 
-/// <summary>The nine common pseudo-instructions owned by the Syntax responsibility (design §2.1 R1).</summary>
+/// <summary>The common pseudo-instructions owned by the Syntax responsibility (design §2.1 R1).</summary>
 public enum PseudoInstructionKind
 {
     Org,
@@ -11,5 +11,6 @@ public enum PseudoInstructionKind
     Ds,
     Equ,
     Aset,
-    End
+    End,
+    Namespace
 }

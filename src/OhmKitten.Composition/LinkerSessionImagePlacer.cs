@@ -16,10 +16,13 @@ internal sealed class LinkerSessionImagePlacer : ISessionImagePlacer
 
     private readonly ILinker _linker;
 
-    public LinkerSessionImagePlacer(ILinker linker)
+    private readonly LinkRequest _request;
+
+    public LinkerSessionImagePlacer(ILinker linker, LinkRequest? request = null)
     {
         ArgumentNullException.ThrowIfNull(linker);
         _linker = linker;
+        _request = request ?? DefaultSingleObjectRequest;
     }
 
     public Result<IReadOnlyList<PlacedImage>> Place(string entrySource, SourceObject sourceObject)
@@ -29,7 +32,7 @@ internal sealed class LinkerSessionImagePlacer : ISessionImagePlacer
 
         var linked = _linker.Link(
             new[] { new NamedSourceObject(entrySource, sourceObject) },
-            DefaultSingleObjectRequest);
+            _request);
 
         return linked.IsSuccess
             ? Result<IReadOnlyList<PlacedImage>>.Success(linked.Value.Images)

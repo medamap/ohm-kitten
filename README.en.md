@@ -9,7 +9,7 @@ About the name: an abandoned newborn kitten was taken in and raised by a passing
 ## Features
 
 - **CPU definition packs**: instruction tables, grammar, optimization rules, and structured-condition lowering rules are externalized as per-CPU "definition packs" (JSON). No CPU-specific knowledge is baked into the assembler core. A Z80 pack currently ships (781 instruction definitions).
-- **OHM grammar reproduced**: the full Zilog-notation Z80 instruction set, plus OHM-specific notations such as the assignment form (`A=B`), headless calls, and chained 3-operand forms; structured control flow (IF / WHILE / UNTIL / DO / EXIT, `{ }` and `[ ]` blocks); macros (with local labels and recursion cycle detection); conditional assembly ($IF family); modules (PUBLIC / EXTRN) and link-time relocation in the object model and linker.
+- **OHM grammar reproduced**: the full Zilog-notation Z80 instruction set, plus OHM-specific notations such as the assignment form (`A=B`), headless calls, and chained 3-operand forms; structured control flow (IF / WHILE / UNTIL / DO / EXIT, `{ }` and `[ ]` blocks); macros (with local labels and recursion cycle detection); conditional assembly ($IF family); modules (PUBLIC / EXTRN), namespaces (`NAMESPACE` and link-time placement), and link-time relocation in the object model and linker.
 - **Linker and librarian**: multi-object linking (four placement modes) and a library facility (OHML format) that pulls in only the modules actually referenced. Output formats are raw binary and the S-OS .OBJ format.
 - **Dynamic source API**: source text can be passed directly as a string and assembled. The facade is stateless and thread-safe; every call runs an isolated session.
 - **Fail-closed design**: grammar elements that cannot be determined from the available evidence are never guessed at; the assembler stops with a diagnostic instead of emitting bytes.
@@ -65,7 +65,7 @@ ohm-kitten-pure <input.asm> [-o <output.bin>] [options]
 ohm-kitten-pure <input.asm> <output.bin> [options]
 ```
 
-Options: `-o/--output`, `-l/--list`, `-k/--lowercase`, `--encoding <utf-8|shift_jis>`, `--pack <file>`, `-h/--help`, `-v/--version`.
+Options: `-o/--output`, `-l/--list`, `-k/--lowercase`, `--encoding <utf-8|shift_jis>`, `--pack <file>`, `--strict-namespaces`, `--org GROUP=ADDRESS`, `--alignment GROUP=N`, `-h/--help`, `-v/--version`.
 Exit codes: 0 = success, 1 = assembly diagnostics (no binary is written), 2 = argument or I/O error.
 
 ### Release artifacts

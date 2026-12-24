@@ -14,6 +14,7 @@ namespace OhmKitten.Linker.Application;
 public sealed class Linker : ILinker
 {
     private const long AddressSpaceSize = 65536;
+    private const string RelocatableLocationMarkerPrefix = "..__LLOC_";
 
     private readonly IFixupExpressionEvaluator _evaluator;
 
@@ -53,7 +54,7 @@ public sealed class Linker : ILinker
             return Result<LinkedOutput>.Failure(order.Error);
         }
 
-        var plan = PlaceSegments(order.Value, request.Mode);
+        var plan = PlaceSegments(order.Value, request);
         if (plan.IsFailure)
         {
             return Result<LinkedOutput>.Failure(plan.Error);
@@ -156,20 +157,21 @@ public sealed class Linker : ILinker
 
     private static Result<IReadOnlyList<PlacedSegment>> PlaceSegments(
         IReadOnlyList<NamedSourceObject> ordered,
-        LinkPlacementMode mode)
+        LinkRequest request)
     {
+        var mode = request.Mode;
         var placed = new List<PlacedSegment>();
         switch (mode)
         {
             case LinkPlacementMode.IgnoreSingleOrg:
             case LinkPlacementMode.IgnoreAllOrg:
-                return PlaceFloating(ordered, 0, placed, exactFirstAbsolutes: false);
+                return PlaceFloating(ordered, request, 0, placed, exactFirstAbsolutes: false);
 
             case LinkPlacementMode.SingleOrgBase:
-                return PlaceBased(ordered, placed);
+                return PlaceBased(ordered, request, placed);
 
             case LinkPlacementMode.RespectAllOrg:
-                return PlaceRespecting(ordered, placed);
+                return PlaceRespecting(ordered, request, placed);
 
             default:
                 throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown link placement mode.");
@@ -178,11 +180,12 @@ public sealed class Linker : ILinker
 
     private static Result<IReadOnlyList<PlacedSegment>> PlaceFloating(
         IReadOnlyList<NamedSourceObject> ordered,
+        LinkRequest request,
         long cursor,
         List<PlacedSegment> placed,
         bool exactFirstAbsolutes)
     {
-        var groups = PlaceFloatingGroups(ordered, placed, cursor, out cursor);
+        var groups = PlaceFloatingGroups(ordered, request, placed, cursor, out cursor);
         if (groups.IsFailure)
         {
             return groups;
@@ -220,6 +223,7 @@ public sealed class Linker : ILinker
 
     private static Result<IReadOnlyList<PlacedSegment>> PlaceBased(
         IReadOnlyList<NamedSourceObject> ordered,
+        LinkRequest request,
         List<PlacedSegment> placed)
     {
         var first = ordered[0];
@@ -253,11 +257,12 @@ public sealed class Linker : ILinker
             return Result<IReadOnlyList<PlacedSegment>>.Failure(LinkErrors.NoBase(first.SourceName));
         }
 
-        return PlaceFloating(ordered, cursor, placed, exactFirstAbsolutes: true);
+        return PlaceFloating(ordered, request, cursor, placed, exactFirstAbsolutes: true);
     }
 
     private static Result<IReadOnlyList<PlacedSegment>> PlaceRespecting(
         IReadOnlyList<NamedSourceObject> ordered,
+        LinkRequest request,
         List<PlacedSegment> placed)
     {
         var cursor = 0L;
@@ -273,7 +278,7 @@ public sealed class Linker : ILinker
             foreach (var segment in segments)
             {
                 hasAbsolute |= segment.Placement.Kind == SegmentPlacementKind.Absolute;
-                hasRelocatable |= segment.Placement.Kind == SegmentPlacementKind.Relocatable;
+                hasRelocatable |= segment.Placement.EntryLabel is not null;
             }
 
             if (hasAbsolute && hasRelocatable)
@@ -305,7 +310,7 @@ public sealed class Linker : ILinker
             }
         }
 
-        var groups = PlaceFloatingGroups(ordered, placed, cursor, out var afterGroups);
+        var groups = PlaceFloatingGroups(ordered, request, placed, cursor, out var afterGroups);
         if (groups.IsFailure)
         {
             return groups;
@@ -327,6 +332,7 @@ public sealed class Linker : ILinker
 
     private static Result<IReadOnlyList<PlacedSegment>> PlaceFloatingGroups(
         IReadOnlyList<NamedSourceObject> ordered,
+        LinkRequest request,
         List<PlacedSegment> placed,
         long cursor,
         out long afterGroups)
@@ -343,8 +349,16 @@ public sealed class Linker : ILinker
             }
         }
 
+        var constraints = request.NamespacePlacements.ToDictionary(item => item.Name, StringComparer.Ordinal);
         foreach (var group in groups)
         {
+            // Apply the boundary once to the group, preserving the link order of its fragments.
+            var groupCursor = cursor;
+            if (constraints.TryGetValue(group, out var constraint))
+            {
+                groupCursor = AlignUp(constraint.Origin?.Value ?? cursor, constraint.Alignment);
+            }
+
             for (var linkOrder = 0; linkOrder < ordered.Count; linkOrder++)
             {
                 var owner = ordered[linkOrder];
@@ -355,7 +369,7 @@ public sealed class Linker : ILinker
                     if (segment.Placement is { Kind: SegmentPlacementKind.Relocatable } placement
                         && string.Equals(placement.GroupName, group, StringComparison.Ordinal))
                     {
-                        var aligned = AlignUp(cursor, placement.Alignment!.Value);
+                        var aligned = AlignUp(groupCursor, placement.Alignment!.Value);
                         var put = Put(placed, owner, linkOrder, segmentIndex, segment, aligned);
                         if (put.HasValue)
                         {
@@ -363,7 +377,8 @@ public sealed class Linker : ILinker
                             return Result<IReadOnlyList<PlacedSegment>>.Failure(put.Value);
                         }
 
-                        cursor = aligned + segment.Length;
+                        groupCursor = aligned + segment.Length;
+                        cursor = Math.Max(cursor, groupCursor);
                     }
                 }
             }
@@ -514,8 +529,14 @@ public sealed class Linker : ILinker
             {
                 var segment = FindSegment(owner, fixup.Position.SegmentId);
                 var patchAddress = startsBySegment[segment] + fixup.Position.Offset;
+                var symbols = WithRelocatableLocationSymbols(
+                    fixup.ExpressionText,
+                    owner,
+                    startsBySegment,
+                    exports,
+                    segment);
 
-                if (!_evaluator.TryEvaluate(fixup.ExpressionText, exports, out var target))
+                if (!_evaluator.TryEvaluate(fixup.ExpressionText, symbols, out var target))
                 {
                     return Result<Dictionary<Segment, byte[]>>.Failure(
                         LinkErrors.UnresolvedFixup(owner.SourceName, fixup.ExpressionText));
@@ -562,6 +583,106 @@ public sealed class Linker : ILinker
         }
 
         return Result<Dictionary<Segment, byte[]>>.Success(patched);
+    }
+
+    private static IReadOnlyDictionary<string, long> WithRelocatableLocationSymbols(
+        string expressionText,
+        NamedSourceObject owner,
+        IReadOnlyDictionary<Segment, long> startsBySegment,
+        IReadOnlyDictionary<string, long> exports,
+        Segment sourceSegment)
+    {
+        Dictionary<string, long>? symbols = null;
+        var searchFrom = 0;
+        while (searchFrom < expressionText.Length)
+        {
+            var markerStart = expressionText.IndexOf(RelocatableLocationMarkerPrefix, searchFrom, StringComparison.Ordinal);
+            if (markerStart < 0)
+            {
+                break;
+            }
+
+            if (!IsFixupExpressionBoundaryBefore(expressionText, markerStart))
+            {
+                searchFrom = markerStart + RelocatableLocationMarkerPrefix.Length;
+                continue;
+            }
+
+            var segmentIdStart = markerStart + RelocatableLocationMarkerPrefix.Length;
+            var segmentIdEnd = segmentIdStart;
+            while (segmentIdEnd < expressionText.Length && char.IsAsciiLetterOrDigit(expressionText[segmentIdEnd]))
+            {
+                segmentIdEnd++;
+            }
+
+            var hasSegmentId = segmentIdEnd > segmentIdStart
+                && char.IsAsciiLetter(expressionText[segmentIdStart])
+                && segmentIdEnd + 1 < expressionText.Length
+                && expressionText[segmentIdEnd] == '_'
+                && char.IsAsciiDigit(expressionText[segmentIdEnd + 1]);
+            var offsetStart = hasSegmentId ? segmentIdEnd + 1 : segmentIdStart;
+            var offsetEnd = offsetStart;
+            while (offsetEnd < expressionText.Length && char.IsAsciiDigit(expressionText[offsetEnd]))
+            {
+                offsetEnd++;
+            }
+
+            if (offsetEnd == offsetStart
+                || !int.TryParse(
+                    expressionText.AsSpan(offsetStart, offsetEnd - offsetStart),
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out var offset))
+            {
+                searchFrom = offsetStart;
+                continue;
+            }
+
+            var markerEnd = offsetEnd;
+            while (markerEnd < expressionText.Length
+                && (char.IsAsciiLetterOrDigit(expressionText[markerEnd])
+                    || expressionText[markerEnd] is '_' or '.'))
+            {
+                markerEnd++;
+            }
+
+            if (!IsFixupExpressionBoundaryAfter(expressionText, markerEnd))
+            {
+                searchFrom = markerEnd;
+                continue;
+            }
+
+            symbols ??= CopySymbols(exports);
+            var marker = expressionText[markerStart..markerEnd];
+            var targetSegment = hasSegmentId
+                ? FindSegment(owner, new SegmentId(expressionText[segmentIdStart..segmentIdEnd]))
+                : sourceSegment;
+            symbols[marker] = startsBySegment[targetSegment] + offset;
+            searchFrom = markerEnd;
+        }
+
+        return symbols ?? exports;
+    }
+
+    private static bool IsFixupExpressionBoundaryBefore(string expressionText, int position) =>
+        position == 0
+        || char.IsWhiteSpace(expressionText[position - 1])
+        || expressionText[position - 1] is '(' or ')' or '+' or '-' or '*' or '/' or '=' or '<' or '>' or '&' or '|' or '^' or '~';
+
+    private static bool IsFixupExpressionBoundaryAfter(string expressionText, int position) =>
+        position == expressionText.Length
+        || char.IsWhiteSpace(expressionText[position])
+        || expressionText[position] is '(' or ')' or '+' or '-' or '*' or '/' or '=' or '<' or '>' or '&' or '|' or '^' or '~';
+
+    private static Dictionary<string, long> CopySymbols(IReadOnlyDictionary<string, long> source)
+    {
+        var copy = new Dictionary<string, long>(source.Count, StringComparer.Ordinal);
+        foreach (var pair in source)
+        {
+            copy.Add(pair.Key, pair.Value);
+        }
+
+        return copy;
     }
 
     private static Result<Address?> ResolveEntry(LinkRequest request, IReadOnlyDictionary<string, long> exports)

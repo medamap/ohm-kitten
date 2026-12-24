@@ -57,7 +57,10 @@ public static class SessionOptionsMapper
             sourceEncodingCodePage: options.SourceTextEncoding.CodePage,
             stringLiteralEncodingCodePage: options.StringLiteralEncoding.CodePage,
             noResponseMode: noResponseMode,
-            initialBranchPolicy: initialBranchPolicy);
+            initialBranchPolicy: initialBranchPolicy)
+        {
+            StrictNamespaces = options.StrictNamespaces
+        };
     }
 
     public static LinkRequest ToLinkRequest(LinkOptions options)
@@ -78,6 +81,9 @@ public static class SessionOptionsMapper
             firstSourceName: options.FirstSourceName,
             concatenationOrder: options.ConcatenationOrder,
             entryLabel: options.EntryLabel,
-            entryAddress: options.EntryAddress);
+            entryAddress: options.EntryAddress)
+        {
+            NamespacePlacements = options.NamespacePlacements
+        };
     }
 }

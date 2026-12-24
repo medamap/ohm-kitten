@@ -424,6 +424,16 @@ internal static class ExpressionSyntax
                 _pos++;
             }
 
+            if (_pos + 2 < _text.Length && _text[_pos] == ':' && _text[_pos + 1] == ':'
+                && IsSymbolStart(_text[_pos + 2]))
+            {
+                _pos += 3;
+                while (_pos < _text.Length && IsSymbolPart(_text[_pos]))
+                {
+                    _pos++;
+                }
+            }
+
             return ExpressionNode.ForSymbolReference(_text.Substring(start, _pos - start));
         }
 

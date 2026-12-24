@@ -42,6 +42,13 @@ public sealed class SegmentPlacement
     public static SegmentPlacement AtAddress(Address address) =>
         new(SegmentPlacementKind.Absolute, address, null, null, null);
 
+    /// <summary>A relocatable group without a legacy ORG LABEL entry export.</summary>
+    public static SegmentPlacement ForNamespace(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return new SegmentPlacement(SegmentPlacementKind.Relocatable, null, name, null, 1);
+    }
+
     public static SegmentPlacement Relocatable(string groupName, string entryLabel, int alignment)
     {
         if (string.IsNullOrWhiteSpace(groupName))

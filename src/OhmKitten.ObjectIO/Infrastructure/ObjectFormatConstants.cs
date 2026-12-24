@@ -35,6 +35,7 @@ internal static class ObjectFormatConstants
     public const byte PlacementAbsolute = 1;
 
     public const byte PlacementRelocatable = 2;
+    public const byte PlacementNamespace = 3;
 
     public const byte SymbolAbsolute = 0;
 

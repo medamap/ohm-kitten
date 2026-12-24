@@ -50,7 +50,7 @@ OHM-Kitten の言語（OHM 文法）、純粋 Z80 CLI、ライブラリ API の�
 
 ### 1.5 疑似命令
 
-`ORG`、`OFFSET`、`DB`、`DM`、`DW`、`DS`、`EQU`、`ASET`、`END` の 9 種を分類・受理します（バイト生成はセッションが行います）。マクロについては `MACRO` / `ENDM`、モジュール連携については `PUBLIC` / `EXTRN` を受理します。
+`ORG`、`OFFSET`、`DB`、`DM`、`DW`、`DS`、`EQU`、`ASET`、`END`、`NAMESPACE` の 10 種を分類・受理します（バイト生成はセッションが行います）。マクロについては `MACRO` / `ENDM`、モジュール連携については `PUBLIC` / `EXTRN` を受理します。
 
 ### 1.6 式
 
@@ -63,7 +63,8 @@ OHM-Kitten の言語（OHM 文法）、純粋 Z80 CLI、ライブラリ API の�
 
 - シンボル書式は原典の禁止集合に基づきます。`#`、`[`、`]`、`!`、`@` を含む綴り（例： `#PEEK`、`[LABEL]`）も受理します。`%` 先行は % スイッチで許可されます。
 - ローカルラベル（モジュールのライブラリ化のための機構）を備えます。
-- モジュール修飾 `::` とスコープ表記 `$$` を扱います。スコープ解釈はシンボル表とは分離された層で行われます。
+- `NAMESPACE <name>` は後続ラベルの名前空間を切り替えます。修飾参照は `NAMESPACE::LABEL` 形式です。修飾のない参照は同一ファイル内の一意な定義から解決され、曖昧な名前や別ファイルの定義には修飾が必要です。`StrictNamespaces` / `--strict-namespaces` を有効にすると常に修飾が必要になります。
+- モジュール修飾 `MODULE::LABEL` とグローバルスコープ表記 `$$` も扱います。モジュール修飾と名前空間修飾は別の仕組みとして共存します。
 
 ### 1.8 構造化制御
 
@@ -86,7 +87,7 @@ OHM-Kitten の言語（OHM 文法）、純粋 Z80 CLI、ライブラリ API の�
 
 - `PUBLIC` / `EXTRN` によるモジュール間連携を扱います。
 - リンクは独立した責任領域で、配置モードは 4 つです： (a) 単一の ORG を無視してリンク、(b) 単一の ORG を基準にリンク、(c) すべての ORG を尊重、(d) ORG を完全に無視。
-- オブジェクトモデルとリンカは ORG LABEL（名前付き配置）によるリンク時再配置を扱えます。
+- `NAMESPACE` ごとの配置はリンク時に指定できます。CLI では `--org GROUP=ADDRESS` と `--alignment GROUP=N` を使い、開始アドレスと境界を設定します。未指定の名前空間は選択した配置モードに従います。
 - ライブラリ（OHML 形式）からは、EXTRN で参照されたモジュールだけが推移的に引き込まれます。未解決の参照は診断で停止します（黙って読み飛ばしません）。
 
 ### 1.12 出力形式
@@ -125,6 +126,9 @@ ohm-kitten-pure <input.asm> <output.bin> [options]
 | `-k, --lowercase` | 小文字のニーモニックとレジスタ名を許可する |
 | `--encoding <utf-8\|shift_jis>` | ソースの文字コード（既定： utf-8） |
 | `--pack <file>` | Z80 CPU パック JSON のパスを上書きする |
+| `--strict-namespaces` | シンボル参照に常に名前空間修飾を要求する |
+| `--org GROUP=ADDRESS` | 名前空間の開始アドレスを設定する（10 進数または `0x` 形式） |
+| `--alignment GROUP=N` | 名前空間の開始位置を N バイト境界に切り上げる |
 | `-h, --help` | ヘルプを表示して終了 |
 | `-v, --version` | バージョンとクレジットを表示して終了 |
 
@@ -136,7 +140,7 @@ ohm-kitten-pure <input.asm> <output.bin> [options]
 | 1 | アセンブル診断あり（出力バイナリは生成されない）。診断は `<file>:<line>:<col>: [<CODE>] <message>` 形式で標準エラーに出る |
 | 2 | 引数エラー、またはファイル入出力エラー |
 
-言語範囲： 標準の Zilog Z80 ニーモニックと一般的な疑似命令（ORG、OFFSET、DB、DM、DW、DS、EQU、ASET、END）を受理します。OHM 独自の拡張（代入形 `A=B`、構造化制御、$ コマンド、ヘッドレス呼出、CALL+RET の畳み込み、複数オペランド省略形、3 オペランド連鎖 LD）は診断で拒否します。同梱パックは実行ファイルの隣の `packs/z80/z80.pack.json` から自動で解決されます。
+言語範囲： 標準の Zilog Z80 ニーモニックと一般的な疑似命令（ORG、OFFSET、DB、DM、DW、DS、EQU、ASET、END）に加え、名前空間用の `NAMESPACE` を受理します。OHM 独自の拡張（代入形 `A=B`、構造化制御、$ コマンド、ヘッドレス呼出、CALL+RET の畳み込み、複数オペランド省略形、3 オペランド連鎖 LD）は診断で拒否します。同梱パックは実行ファイルの隣の `packs/z80/z80.pack.json` から自動で解決されます。
 
 ---
 
@@ -201,7 +205,7 @@ Result<IReadOnlyList<LibraryModule>> Select(LibraryArchive archive, IReadOnlyLis
 
 ### 3.4 オプションと対話ポート
 
-- `AssembleOptions` / `AssemblySessionConfiguration` で、CPU、ソース文字コード、文字列リテラルの文字コード、12 スイッチの上書き（未指定＝ null）を指定します。優先順位は「API ＞ $SW ＞ 既定値」です。
+- `AssembleOptions` / `AssemblySessionConfiguration` で、CPU、ソース文字コード、文字列リテラルの文字コード、12 スイッチの上書き（未指定＝ null）、修飾必須の `StrictNamespaces` を指定します。優先順位はスイッチについて「API ＞ $SW ＞ 既定値」です。
 - 対話要素（? スイッチの保存前確認、B スイッチ、$HITKEY）は `IInteractivePort` 経由です。メッセージイベント方式とコールバック方式を選べ、無応答の場合の扱い（既定の答え／例外）も選べます。
 
 ### 3.5 CPU 定義パック
