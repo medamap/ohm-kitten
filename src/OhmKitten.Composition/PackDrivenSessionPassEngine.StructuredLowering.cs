@@ -1,5 +1,6 @@
 using System.Globalization;
 using OhmKitten.AssemblerCore.Application;
+using OhmKitten.AssemblerCore.Domain;
 using OhmKitten.Common.Domain;
 using OhmKitten.CpuAbstraction.Domain;
 using OhmKitten.Syntax.Domain;
