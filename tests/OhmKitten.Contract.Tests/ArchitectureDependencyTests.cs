@@ -5,6 +5,7 @@ using ArchUnitNET.xUnit;
 using OhmKitten.AssemblerCore.Presentation;
 using OhmKitten.Common.Domain;
 using OhmKitten.Composition;
+using OhmKitten.Native;
 using OhmKitten.CpuAbstraction.Domain;
 using OhmKitten.Library.Domain;
 using OhmKitten.Linker.Domain;
@@ -32,6 +33,7 @@ public sealed class ArchitectureDependencyTests
             typeof(ISourceObjectFormat).Assembly,
             typeof(SymbolTable).Assembly,
             typeof(ICpuPackRegistry).Assembly,
+            typeof(NativeExports).Assembly,
             typeof(PureZ80CliApp).Assembly)
         .Build();
 
@@ -96,6 +98,7 @@ public sealed class ArchitectureDependencyTests
         typeof(ExpressionNode).Assembly.GetName().Name!,
         typeof(ILibrarian).Assembly.GetName().Name!,
         typeof(ILinker).Assembly.GetName().Name!,
+        typeof(NativeExports).Assembly.GetName().Name!,
         typeof(ISourceObjectFormat).Assembly.GetName().Name!,
         typeof(SymbolTable).Assembly.GetName().Name!
     ];

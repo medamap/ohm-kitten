@@ -56,6 +56,10 @@ if (result.Success)
 }
 ```
 
+### ネイティブ共有ライブラリ（C ABI）
+
+Windows、Linux、macOS 向けのビルド方法と C からの呼び出し例は [ネイティブ版マニュアル](docs/NATIVE.md) を参照してください。
+
 ### 純粋 Z80 CLI（ohm-kitten-pure）
 
 OHM 独自の拡張文法を除いた、純粋な標準 Z80 アセンブラとしての CLI です。
