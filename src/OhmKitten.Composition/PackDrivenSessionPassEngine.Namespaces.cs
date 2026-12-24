@@ -11,12 +11,20 @@ internal sealed partial class PackDrivenSessionPassEngine
 {
     private sealed partial class PassRunner
     {
+        private const string RelocatableLocationMarkerPrefix = "..__LLOC_";
+
         // Index the filtered, expanded lines before evaluating any operands. A later
         // definition can make even a backward reference ambiguous.
         private readonly Dictionary<(string File, string Name), string?> _localNames = new();
         private readonly HashSet<string> _definedNames = new(StringComparer.Ordinal);
         private readonly HashSet<string> _baseNames = new(StringComparer.Ordinal);
         private readonly HashSet<string> _namespaceLabels = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _namespaceEquNames = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _namespaceEquExpressions = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, SegmentPosition> _relocatableLocationMarkers = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, SymbolValue> _resolvedNamespaceEquValues = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, (SourceLocation Location, LineProvenance Provenance)> _namespaceEquSites = new(StringComparer.Ordinal);
+        private bool _lastExpressionHasNamespaceRelocation;
         private string? _namespace;
 
         private static string DefinitionKey(string name, string? group, ModuleTracker modules, LineProvenance provenance)
@@ -58,6 +66,26 @@ internal sealed partial class PackDrivenSessionPassEngine
             {
                 _namespaceLabels.Add(key);
             }
+            else if (scoped.IsQualified && IsEquLine(line))
+            {
+                _namespaceEquNames.Add(key);
+            }
+        }
+
+        private bool IsEquLine(LineNode line)
+        {
+            if (line.Statements.Count == 0)
+            {
+                return false;
+            }
+
+            var options = new PseudoInstructionParserOptions(
+                _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.ColonAsDataSeparator),
+                _request.Configuration.StringLiteralEncodingCodePage);
+            return _engine._pseudoInstructionParser.TryParse(
+                    line.Statements[0], line.Location.SourceName, line.Location.Line, options, out var result)
+                && result is not null
+                && result.Node.Kind == PseudoInstructionKind.Equ;
         }
 
         private bool ValidNamespace(PseudoInstructionNode node) =>
@@ -66,6 +94,246 @@ internal sealed partial class PackDrivenSessionPassEngine
             && !name.Contains(':')
             && LineSymbolSyntax.TryValidate(name,
                 _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.AllowPercentLeadingSymbols), out _);
+
+        private bool IsCurrentSegmentRelocatable =>
+            _currentSegment?.Placement.Kind == SegmentPlacementKind.Relocatable;
+
+        private static bool ContainsCurrentLocation(ExpressionNode node) => node.Kind switch
+        {
+            ExpressionNodeKind.CurrentLocation => true,
+            ExpressionNodeKind.UnaryOperation => ContainsCurrentLocation(node.Operand!),
+            ExpressionNodeKind.BinaryOperation =>
+                ContainsCurrentLocation(node.Left!) || ContainsCurrentLocation(node.Right!),
+            _ => false
+        };
+
+        private void ResolveNamespaceEquValues()
+        {
+            foreach (var pair in _namespaceEquExpressions)
+            {
+                if (TryCreateNamespaceEquValue(pair.Value, out var value))
+                {
+                    _resolvedNamespaceEquValues[pair.Key] = value;
+                    continue;
+                }
+
+                if (_namespaceEquSites.TryGetValue(pair.Key, out var site))
+                {
+                    _bridge.ReportDiagnostic(
+                        new Diagnostic(SyntaxErrorCode, site.Location,
+                            "A namespace EQU must resolve to one relocatable label plus an absolute value."),
+                        site.Provenance);
+                }
+            }
+        }
+
+        private bool TryCreateNamespaceEquValue(string expression, out SymbolValue value)
+        {
+            var options = new ExpressionParserOptions(
+                _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.MultiplicativePrecedence),
+                _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.AllowPercentLeadingSymbols));
+            var parsed = _engine._expressionParser.Parse(expression, options);
+            if (parsed.Node is not null
+                && TryGetRelocationValue(parsed.Node, new HashSet<string>(StringComparer.Ordinal), out var relocation))
+            {
+                if (relocation.Position is { } position)
+                {
+                    var offset = position.Offset + relocation.Addend;
+                    if (offset >= 0 && offset <= int.MaxValue)
+                    {
+                        value = new SymbolValue.InSegment(new SegmentPosition(position.SegmentId, (int)offset));
+                        return true;
+                    }
+                }
+                else
+                {
+                    value = new SymbolValue.Absolute(relocation.Addend);
+                    return true;
+                }
+            }
+
+            value = null!;
+            return false;
+        }
+
+        private bool TryGetRelocationValue(
+            ExpressionNode node,
+            HashSet<string> expandingEqus,
+            out RelocationValue value)
+        {
+            if ((node.Kind is ExpressionNodeKind.UnaryOperation or ExpressionNodeKind.BinaryOperation)
+                && TryEvaluateConstant(node, out var constant))
+            {
+                value = new RelocationValue(null, ToSignedValue(constant));
+                return true;
+            }
+
+            switch (node.Kind)
+            {
+                case ExpressionNodeKind.NumericLiteral:
+                    value = new RelocationValue(null, ToSignedValue(node.Literal!.Value.Value));
+                    return true;
+                case ExpressionNodeKind.SymbolReference:
+                    if (_labelSegmentPositions.TryGetValue(node.Name!, out var labelPosition)
+                        || _relocatableLocationMarkers.TryGetValue(node.Name!, out labelPosition))
+                    {
+                        value = new RelocationValue(labelPosition, 0);
+                        return true;
+                    }
+
+                    if (_namespaceEquExpressions.TryGetValue(node.Name!, out var aliasExpression)
+                        && expandingEqus.Add(node.Name!))
+                    {
+                        var options = new ExpressionParserOptions(
+                            _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.MultiplicativePrecedence),
+                            _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.AllowPercentLeadingSymbols));
+                        var parsed = _engine._expressionParser.Parse(aliasExpression, options);
+                        if (parsed.Node is not null
+                            && TryGetRelocationValue(parsed.Node, expandingEqus, out var aliasValue))
+                        {
+                            value = aliasValue;
+                            expandingEqus.Remove(node.Name!);
+                            return true;
+                        }
+
+                        expandingEqus.Remove(node.Name!);
+                    }
+
+                    if (_resolver.TryResolveKnownValue(node.Name!, out var symbolValue))
+                    {
+                        value = new RelocationValue(null, ToSignedValue(symbolValue));
+                        return true;
+                    }
+
+                    value = default;
+                    return false;
+                case ExpressionNodeKind.LineNumber:
+                    value = new RelocationValue(null, 0);
+                    return true;
+                case ExpressionNodeKind.UnaryOperation:
+                    if (node.OperatorToken == "+"
+                        && TryGetRelocationValue(node.Operand!, expandingEqus, out var operand))
+                    {
+                        value = operand;
+                        return true;
+                    }
+
+                    value = default;
+                    return false;
+                case ExpressionNodeKind.BinaryOperation:
+                    if (!TryGetRelocationValue(node.Left!, expandingEqus, out var left)
+                        || !TryGetRelocationValue(node.Right!, expandingEqus, out var right))
+                    {
+                        value = default;
+                        return false;
+                    }
+
+                    if (node.OperatorToken == "+")
+                    {
+                        if (left.Position.HasValue && right.Position.HasValue)
+                        {
+                            value = default;
+                            return false;
+                        }
+
+                        value = left.Position.HasValue
+                            ? new RelocationValue(left.Position, left.Addend + right.Addend)
+                            : right.Position.HasValue
+                                ? new RelocationValue(right.Position, left.Addend + right.Addend)
+                                : new RelocationValue(null, left.Addend + right.Addend);
+                        return true;
+                    }
+
+                    if (node.OperatorToken == "-")
+                    {
+                        if (left.Position.HasValue && right.Position.HasValue)
+                        {
+                            if (left.Position.Value.SegmentId != right.Position.Value.SegmentId)
+                            {
+                                value = default;
+                                return false;
+                            }
+
+                            value = new RelocationValue(
+                                null,
+                                left.Position.Value.Offset + left.Addend - right.Position.Value.Offset - right.Addend);
+                            return true;
+                        }
+
+                        if (!left.Position.HasValue && right.Position.HasValue)
+                        {
+                            value = default;
+                            return false;
+                        }
+
+                        value = new RelocationValue(
+                            left.Position,
+                            left.Addend - right.Addend);
+                        return true;
+                    }
+
+                    value = default;
+                    return false;
+                default:
+                    value = default;
+                    return false;
+            }
+        }
+
+        private bool TryEvaluateConstant(ExpressionNode node, out uint value)
+        {
+            var result = _engine._expressionEvaluator.Evaluate(
+                node,
+                new ExpressionEvaluationContext(0, UnresolvedSymbolResolver.Instance, 0));
+            value = result.IsResolved ? result.Value : 0;
+            return result.IsResolved;
+        }
+
+        private static long ToSignedValue(uint value) => unchecked((int)value);
+
+        private string FixupSymbolText(string name)
+        {
+            var boundName = _resolver.BoundNames.TryGetValue(name, out var bound) ? bound : name;
+            if (_namespaceEquExpressions.TryGetValue(boundName, out var aliasExpression))
+            {
+                return string.Concat("(", aliasExpression, ")");
+            }
+
+            if (_namespaceLabels.Contains(boundName) || _namespaceEquNames.Contains(boundName))
+            {
+                return boundName;
+            }
+
+            if (_resolver.TryResolveKnownValue(boundName, out var value))
+            {
+                return ToSignedValue(value).ToString(CultureInfo.InvariantCulture);
+            }
+
+            return boundName;
+        }
+
+        private string CurrentLocationFixupText()
+        {
+            if (!IsCurrentSegmentRelocatable || _currentSegment is null)
+            {
+                return _locationCounter.ToString(CultureInfo.InvariantCulture);
+            }
+
+            var offset = _currentSegment.Bytes.Count;
+            var name = string.Concat(RelocatableLocationMarkerPrefix, offset.ToString(CultureInfo.InvariantCulture));
+            var suffix = 0;
+            while (_knownSymbols.Contains(name) || _relocatableLocationMarkers.ContainsKey(name))
+            {
+                name = string.Concat(
+                    RelocatableLocationMarkerPrefix,
+                    offset.ToString(CultureInfo.InvariantCulture),
+                    "_",
+                    (++suffix).ToString(CultureInfo.InvariantCulture));
+            }
+
+            _relocatableLocationMarkers[name] = new SegmentPosition(_currentSegment.Id, offset);
+            return name;
+        }
 
         private string BindReference(string name, SourceLocation loc, LineProvenance provenance)
         {
@@ -126,14 +394,23 @@ internal sealed partial class PackDrivenSessionPassEngine
         // Parentheses preserve the source's precedence switch at link time.
         private string FixupText(ExpressionNode node, SourceLocation loc) => node.Kind switch
         {
-            ExpressionNodeKind.SymbolReference => _resolver.BoundNames[node.Name!],
+            ExpressionNodeKind.SymbolReference => FixupSymbolText(node.Name!),
             ExpressionNodeKind.NumericLiteral => node.Literal!.Value.OriginalText,
-            ExpressionNodeKind.CurrentLocation => _locationCounter.ToString(CultureInfo.InvariantCulture),
+            ExpressionNodeKind.CurrentLocation => CurrentLocationFixupText(),
             ExpressionNodeKind.LineNumber => loc.Line.ToString(CultureInfo.InvariantCulture),
             ExpressionNodeKind.UnaryOperation => $"{node.OperatorToken}({FixupText(node.Operand!, loc)})",
             ExpressionNodeKind.BinaryOperation =>
                 $"({FixupText(node.Left!, loc)}{node.OperatorToken}{FixupText(node.Right!, loc)})",
             _ => throw new InvalidOperationException("Unexpected numeric expression node.")
         };
+
+        private readonly record struct RelocationValue(SegmentPosition? Position, long Addend);
+
+        private sealed class UnresolvedSymbolResolver : ISymbolResolver
+        {
+            public static UnresolvedSymbolResolver Instance { get; } = new();
+
+            public ExpressionValue ResolveSymbol(string name) => ExpressionValue.Unresolved();
+        }
     }
 }

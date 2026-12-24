@@ -592,6 +592,25 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
 
             return ExpressionValue.Unresolved();
         }
+
+        public bool TryResolveKnownValue(string name, out uint value)
+        {
+            var key = ResolveStorageKey(name, _modules, _currentProvenance);
+            if (_current.TryResolve(key, out value)
+                || (_pass1 is not null && _pass1.TryResolve(key, out value)))
+            {
+                return true;
+            }
+
+            if (!string.Equals(key, name, StringComparison.Ordinal)
+                && (_current.TryResolve(name, out value) || (_pass1 is not null && _pass1.TryResolve(name, out value))))
+            {
+                return true;
+            }
+
+            value = 0;
+            return false;
+        }
     }
 
     private static string ResolveStorageKey(string writtenName, ModuleTracker modules, LineProvenance? provenance)
@@ -731,8 +750,13 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                         expanded.Provenance,
                         lineStartAddress,
                         lineBytes.Count == 0 ? ReadOnlySpan<byte>.Empty : lineBytes.ToArray(),
-                        isExpanded: expanded.Provenance.HasExpansions));
+                    isExpanded: expanded.Provenance.HasExpansions));
                 }
+            }
+
+            if (_request.PassNumber == 2 && !_bridge.AbortedByBatchStop)
+            {
+                ResolveNamespaceEquValues();
             }
         }
 
@@ -748,7 +772,11 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             foreach (var decl in _state.ModuleLinkage.GetPublicDeclarations())
             {
                 var key = decl.Name;
-                if (_labelSegmentPositions.TryGetValue(key, out var segPos))
+                if (_resolvedNamespaceEquValues.TryGetValue(key, out var equValue))
+                {
+                    publicSymbols.Add(new PublicSymbol(decl.Name, equValue));
+                }
+                else if (_labelSegmentPositions.TryGetValue(key, out var segPos))
                 {
                     publicSymbols.Add(new PublicSymbol(decl.Name, new SymbolValue.InSegment(segPos)));
                 }
@@ -1054,10 +1082,20 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                     }
 
                     if (node.Operands.Count == 1
-                        && TryEvaluateExpression(node.Operands[0].Text, loc, provenance, out var symVal, out _, out _))
+                        && TryEvaluateExpression(node.Operands[0].Text, loc, provenance, out var symVal, out var isExtern, out var externExpr))
                     {
                         var kind = node.Kind == PseudoInstructionKind.Equ ? SymbolDefinitionKind.Equ : SymbolDefinitionKind.Aset;
                         DefineSymbol(line.Symbol!, kind, symVal, line.Location, provenance);
+                        if (node.Kind == PseudoInstructionKind.Equ
+                            && isExtern
+                            && _lastExpressionHasNamespaceRelocation
+                            && !_state.ModuleTracker.IsModuleOpen
+                            && externExpr is not null)
+                        {
+                            var key = DefinitionKey(line.Symbol!, _namespace, _state.ModuleTracker, provenance);
+                            _namespaceEquExpressions[key] = externExpr;
+                            _namespaceEquSites[key] = (line.Location, provenance);
+                        }
                     }
                     break;
 
@@ -1799,6 +1837,16 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                             relativeOperandIndex = i;
                             relativeTargetAddress = op.Literal!.Value;
                             relativeTargetResolved = true;
+                            relativeIsExtern = IsCurrentSegmentRelocatable;
+                            if (relativeIsExtern && _request.PassNumber == 2)
+                            {
+                                pendingFixups.Add((
+                                    op.Literal.Value.ToString(CultureInfo.InvariantCulture),
+                                    new List<string>(),
+                                    true,
+                                    pattern!.WidthBits));
+                            }
+
                             resolvedList.Add(CpuResolvedOperand.Integer(0, null));
                         }
                         else
@@ -1816,12 +1864,16 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                             if (isRelativeTarget)
                             {
                                 relativeOperandIndex = i;
-                                relativeIsExtern = isExtern;
+                                relativeIsExtern = isExtern || IsCurrentSegmentRelocatable;
                                 relativeTargetAddress = exprVal;
                                 relativeTargetResolved = !isExtern;
-                                if (isExtern && _request.PassNumber == 2)
+                                if (relativeIsExtern && _request.PassNumber == 2)
                                 {
-                                    pendingFixups.Add((externExpr!, new List<string>(_resolver.UnresolvedExternSymbols), true, pattern!.WidthBits));
+                                    pendingFixups.Add((
+                                        isExtern ? externExpr! : exprVal.ToString(CultureInfo.InvariantCulture),
+                                        new List<string>(_resolver.UnresolvedExternSymbols),
+                                        true,
+                                        pattern!.WidthBits));
                                 }
 
                                 resolvedList.Add(CpuResolvedOperand.Integer(0, null));
@@ -1914,7 +1966,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                     var bytesArray = encoded.Bytes.ToArray();
                     EmitBytes(bytesArray, loc, lineBytes);
 
-                    // Attach fixups for any EXTRN operands (placed at trailing operand bytes of the instruction)
+                    // Attach link-time fixups at the trailing operand bytes of the instruction.
                     foreach (var fix in pendingFixups)
                     {
                         var widthBytes = fix.WidthBits == 8 ? 1 : 2;
@@ -2016,6 +2068,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             isExtern = false;
             externExpression = null;
             literalNotation = null;
+            _lastExpressionHasNamespaceRelocation = false;
 
             var parseOpts = new ExpressionParserOptions(
                 multiplicativePrecedence: _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.MultiplicativePrecedence),
@@ -2042,7 +2095,10 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             _resolver.SetSite(loc, provenance);
             var ctx = new ExpressionEvaluationContext(_locationCounter, _resolver, (uint)loc.Line);
             var eval = _engine._expressionEvaluator.Evaluate(parsed.Node, ctx);
-            if (_resolver.BoundNames.Values.Any(_namespaceLabels.Contains))
+            _lastExpressionHasNamespaceRelocation =
+                _resolver.BoundNames.Values.Any(name => _namespaceLabels.Contains(name) || _namespaceEquNames.Contains(name))
+                || (IsCurrentSegmentRelocatable && ContainsCurrentLocation(parsed.Node));
+            if (_lastExpressionHasNamespaceRelocation)
             {
                 isExtern = true;
                 externExpression = FixupText(parsed.Node, loc);

@@ -309,7 +309,6 @@ public static class PureZ80CliApp
             var arg = args[i];
             switch (arg)
             {
-                case "-h":
                 case "--strict-namespaces":
                     strict = true;
                     break;
@@ -324,6 +323,7 @@ public static class PureZ80CliApp
 
                     break;
 
+                case "-h":
                 case "--help":
                     result = new ParsedArgs { ShowHelp = true };
                     return true;

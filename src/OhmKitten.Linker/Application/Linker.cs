@@ -14,6 +14,7 @@ namespace OhmKitten.Linker.Application;
 public sealed class Linker : ILinker
 {
     private const long AddressSpaceSize = 65536;
+    private const string RelocatableLocationMarkerPrefix = "..__LLOC_";
 
     private readonly IFixupExpressionEvaluator _evaluator;
 
@@ -528,8 +529,12 @@ public sealed class Linker : ILinker
             {
                 var segment = FindSegment(owner, fixup.Position.SegmentId);
                 var patchAddress = startsBySegment[segment] + fixup.Position.Offset;
+                var symbols = WithRelocatableLocationSymbols(
+                    fixup.ExpressionText,
+                    exports,
+                    startsBySegment[segment]);
 
-                if (!_evaluator.TryEvaluate(fixup.ExpressionText, exports, out var target))
+                if (!_evaluator.TryEvaluate(fixup.ExpressionText, symbols, out var target))
                 {
                     return Result<Dictionary<Segment, byte[]>>.Failure(
                         LinkErrors.UnresolvedFixup(owner.SourceName, fixup.ExpressionText));
@@ -576,6 +581,85 @@ public sealed class Linker : ILinker
         }
 
         return Result<Dictionary<Segment, byte[]>>.Success(patched);
+    }
+
+    private static IReadOnlyDictionary<string, long> WithRelocatableLocationSymbols(
+        string expressionText,
+        IReadOnlyDictionary<string, long> exports,
+        long segmentStart)
+    {
+        Dictionary<string, long>? symbols = null;
+        var searchFrom = 0;
+        while (searchFrom < expressionText.Length)
+        {
+            var markerStart = expressionText.IndexOf(RelocatableLocationMarkerPrefix, searchFrom, StringComparison.Ordinal);
+            if (markerStart < 0)
+            {
+                break;
+            }
+
+            if (!IsFixupExpressionBoundary(expressionText, markerStart))
+            {
+                searchFrom = markerStart + RelocatableLocationMarkerPrefix.Length;
+                continue;
+            }
+
+            var offsetStart = markerStart + RelocatableLocationMarkerPrefix.Length;
+            var offsetEnd = offsetStart;
+            while (offsetEnd < expressionText.Length && char.IsAsciiDigit(expressionText[offsetEnd]))
+            {
+                offsetEnd++;
+            }
+
+            if (offsetEnd == offsetStart
+                || !int.TryParse(
+                    expressionText.AsSpan(offsetStart, offsetEnd - offsetStart),
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out var offset))
+            {
+                searchFrom = offsetStart;
+                continue;
+            }
+
+            var markerEnd = offsetEnd;
+            while (markerEnd < expressionText.Length
+                && (char.IsAsciiLetterOrDigit(expressionText[markerEnd])
+                    || expressionText[markerEnd] is '_' or '.'))
+            {
+                markerEnd++;
+            }
+
+            if (!IsFixupExpressionBoundary(expressionText, markerEnd))
+            {
+                searchFrom = markerEnd;
+                continue;
+            }
+
+            symbols ??= CopySymbols(exports);
+            var marker = expressionText[markerStart..markerEnd];
+            symbols[marker] = segmentStart + offset;
+            searchFrom = markerEnd;
+        }
+
+        return symbols ?? exports;
+    }
+
+    private static bool IsFixupExpressionBoundary(string expressionText, int position) =>
+        position == 0
+        || position == expressionText.Length
+        || char.IsWhiteSpace(expressionText[position])
+        || expressionText[position] is '(' or ')' or '+' or '-' or '*' or '/' or '=' or '<' or '>' or '&' or '|' or '^' or '~';
+
+    private static Dictionary<string, long> CopySymbols(IReadOnlyDictionary<string, long> source)
+    {
+        var copy = new Dictionary<string, long>(source.Count, StringComparer.Ordinal);
+        foreach (var pair in source)
+        {
+            copy.Add(pair.Key, pair.Value);
+        }
+
+        return copy;
     }
 
     private static Result<Address?> ResolveEntry(LinkRequest request, IReadOnlyDictionary<string, long> exports)

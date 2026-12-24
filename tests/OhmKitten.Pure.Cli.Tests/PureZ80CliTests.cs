@@ -203,6 +203,11 @@ public sealed class PureZ80CliTests : IDisposable
         Assert.Contains("Exit codes:", helpOut);
         Assert.Equal(string.Empty, helpErr);
 
+        var (shortHelpCode, shortHelpOut, shortHelpErr) = RunCli("-h");
+        Assert.Equal(PureZ80CliApp.ExitSuccess, shortHelpCode);
+        Assert.Contains("Usage:", shortHelpOut);
+        Assert.Equal(string.Empty, shortHelpErr);
+
         var (verCode, verOut, verErr) = RunCli("--version");
         Assert.Equal(PureZ80CliApp.ExitSuccess, verCode);
         Assert.Contains(PureZ80CliApp.Version, verOut);

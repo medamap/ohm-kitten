@@ -99,6 +99,120 @@ public sealed class NamespaceTests
         Assert.Equal(new byte[] { 2, 16, 9 }, Assert.Single(linked.Value.Images).CopyBytes());
     }
 
+    [Fact]
+    public void NamespaceEquAliasRemainsRelocatableAfterLinking()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject("""
+                NAMESPACE CODE
+            target: NOP
+            alias EQU target
+                DW alias
+            """);
+        Assert.True(obj.IsSuccess);
+
+        var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
+            new LinkOptions(LinkMode.IgnoreSingleOrg)
+            {
+                NamespacePlacements = [new NamespacePlacement("CODE", new Address(0x8000))]
+            });
+
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 0x00, 0x00, 0x80 }, Assert.Single(linked.Value.Images).CopyBytes());
+    }
+
+    [Fact]
+    public void NamespaceEquAliasCanBeImportedAfterObjectRoundTrip()
+    {
+        using var asm = Create();
+        var definition = asm.AssembleToObject(" NAMESPACE CODE\ntarget: NOP\nalias EQU target");
+        var reference = asm.AssembleToObject(" NAMESPACE CODE\n DW CODE::alias");
+        Assert.True(definition.IsSuccess);
+        Assert.True(reference.IsSuccess);
+
+        var services = new ServiceCollection();
+        services.AddOhmComposition([SessionZ80TestPackFixture.BuildZ80Pack()]);
+        using var provider = services.BuildServiceProvider();
+        var format = provider.GetRequiredService<ISourceObjectFormat>();
+        var decodedDefinition = format.Read(format.Write(definition.Value));
+        var decodedReference = format.Read(format.Write(reference.Value));
+        Assert.True(decodedDefinition.IsSuccess);
+        Assert.True(decodedReference.IsSuccess);
+
+        var objects = new[]
+        {
+            new NamedSourceObject("definition", decodedDefinition.Value),
+            new NamedSourceObject("reference", decodedReference.Value)
+        };
+        var linked = asm.Link(objects, new LinkOptions(LinkMode.IgnoreSingleOrg)
+        {
+            NamespacePlacements = [new NamespacePlacement("CODE", new Address(0x8000))]
+        });
+
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 0x00, 0x00, 0x80 }, Assert.Single(linked.Value.Images).CopyBytes());
+    }
+
+    [Fact]
+    public void CurrentLocationInNamespaceUsesFinalLinkAddress()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject(" NAMESPACE CODE\n DW $");
+        Assert.True(obj.IsSuccess);
+
+        var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
+            new LinkOptions(LinkMode.IgnoreSingleOrg)
+            {
+                NamespacePlacements = [new NamespacePlacement("CODE", new Address(0x8000))]
+            });
+
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 0x00, 0x80 }, Assert.Single(linked.Value.Images).CopyBytes());
+    }
+
+    [Fact]
+    public void RelativeBranchFromNamespaceToAbsoluteLabelUsesFinalSourceAddress()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject("""
+                 ORG 0x1000
+            fixed: NOP
+                 NAMESPACE CODE
+                 JR fixed
+            """);
+        Assert.True(obj.IsSuccess);
+
+        var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
+            new LinkOptions(LinkMode.RespectAllOrg)
+            {
+                NamespacePlacements = [new NamespacePlacement("CODE", new Address(0x1001))]
+            });
+
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 0x00, 0x18, 0xFD }, linked.Value.Images.SelectMany(image => image.CopyBytes()));
+    }
+
+    [Fact]
+    public void NamespaceRelocationFixupInlinesPrivateAbsoluteConstants()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject("""
+            COUNT EQU 2
+                NAMESPACE CODE
+            start: DW start+COUNT
+            """);
+        Assert.True(obj.IsSuccess);
+
+        var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
+            new LinkOptions(LinkMode.IgnoreSingleOrg)
+            {
+                NamespacePlacements = [new NamespacePlacement("CODE", new Address(0x8000))]
+            });
+
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 0x02, 0x80 }, Assert.Single(linked.Value.Images).CopyBytes());
+    }
+
     [Theory]
     [InlineData(" NAMESPACE")]
     [InlineData(" NAMESPACE 12")]
