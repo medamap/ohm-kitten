@@ -32,6 +32,8 @@ Windows では Visual Studio の「C++ によるデスクトップ開発」を�
 
 同梱の [ohm_kitten.h](../src/OhmKitten.Native/ohm_kitten.h) をインクルードし、ターゲットと同じアーキテクチャでリンクします。Windows ではインポートライブラリをリンクし DLL を実行ファイルの横に置きます。呼出規約は cdecl、構造体は標準アラインメントです。NativeAOT ライブラリはプロセス終了までロードしておきます。
 
+Windows で自分でビルドした場合は、`src/OhmKitten.Native/bin/Release/net10.0/win-x64/native/OhmKitten.Native.lib` をリンクに使います。
+
 ## 呼び出しと所有権
 
 `ohm_assemble(source, name, &result)` に NUL 終端 UTF-8 のソースとソース名、書き込み可能な `const ohm_result *` のアドレスを渡します。文字列は最初の NUL までが入力です。入力は呼び出し側の所有で、復帰まで有効にします。名前を NULL にすると `main` になります。呼び出しごとに独立したセッションが動き、並列実行できます。
