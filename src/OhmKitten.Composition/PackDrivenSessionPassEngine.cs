@@ -1093,14 +1093,13 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                             && _lastExpressionHasNamespaceRelocation
                             && !_state.ModuleTracker.IsModuleOpen
                             && ScopedName.Parse(symbolKey).IsQualified
-                            && IsRelocatableNamespaceEqu(symbolKey);
+                            && _namespaceEquExpressions.ContainsKey(symbolKey);
                         DefineSymbol(line.Symbol!, kind, isNamespaceRelocationEqu ? 0 : symVal, line.Location, provenance);
                         if (isNamespaceRelocationEqu
                             && equIsExtern
                             && equExpression is not null)
                         {
                             _namespaceEquExpressions[symbolKey] = equExpression;
-                            _namespaceEquSites[symbolKey] = (line.Location, provenance, IsCurrentSegmentRelocatable);
                         }
                     }
                     break;
@@ -1402,6 +1401,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             _knownSymbols.Clear();
             var modules = new ModuleTracker();
             string? group = null;
+            var segment = 0;
             var currentSegmentRelocatable = false;
             var options = new PseudoInstructionParserOptions(
                 _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.ColonAsDataSeparator),
@@ -1411,7 +1411,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                 var line = expanded.Line;
                 if (line.HasSymbol)
                 {
-                    IndexDefinition(expanded, group, modules, currentSegmentRelocatable);
+                    IndexDefinition(expanded, group, modules, segment, currentSegmentRelocatable);
                 }
 
                 foreach (var stmt in line.Statements)
@@ -1423,10 +1423,12 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                         if (pseudo.Node.Kind == PseudoInstructionKind.Namespace && ValidNamespace(pseudo.Node))
                         {
                             group = pseudo.Node.Operands[0].Text;
+                            segment++;
                             currentSegmentRelocatable = true;
                         }
                         else if (pseudo.Node.Kind == PseudoInstructionKind.Org)
                         {
+                            segment++;
                             currentSegmentRelocatable = false;
                         }
                     }
@@ -2109,8 +2111,8 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             var eval = _engine._expressionEvaluator.Evaluate(parsed.Node, ctx);
             _lastExpressionHasNamespaceRelocation =
                 _resolver.BoundNames.Values.Any(name =>
-                    _namespaceLabels.Contains(name)
-                    || IsRelocatableNamespaceEqu(name)
+                    _namespaceLabelSegments.ContainsKey(name)
+                    || _namespaceEquExpressions.ContainsKey(name)
                     || IsRelocatableHiddenLabel(name))
                 || (IsCurrentSegmentRelocatable && ContainsCurrentLocation(parsed.Node));
             if (_lastExpressionHasNamespaceRelocation)

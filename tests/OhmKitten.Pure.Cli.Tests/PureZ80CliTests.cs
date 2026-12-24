@@ -32,6 +32,31 @@ public sealed class PureZ80CliTests : IDisposable
         Assert.Equal(new byte[] { 0x10, 0x10 }, File.ReadAllBytes(output));
     }
 
+    [Theory]
+    [InlineData("CODE::finish - DATA::start")]
+    [InlineData("CODE::finish + DATA::start")]
+    [InlineData("10 - CODE::finish")]
+    [InlineData("CODE::finish - DATA::start + 1")]
+    public void InvalidNamespaceEquFailsBeforeWritingOutput(string expression)
+    {
+        var source = WriteSource("difference.asm", $"""
+                NAMESPACE DATA
+            start: DB 7
+                NAMESPACE CODE
+            finish: NOP
+            span EQU {expression}
+                DW span
+            """);
+        var output = Path.Combine(_tempDir, "difference.bin");
+
+        var (exit, _, errors) = RunCli(source, "-o", output,
+            "--org", "DATA=0x8000", "--org", "CODE=0x8100");
+
+        Assert.Equal(PureZ80CliApp.ExitAssemblyError, exit);
+        Assert.Contains("A namespace EQU must resolve to one relocatable label plus an absolute value.", errors);
+        Assert.False(File.Exists(output));
+    }
+
     [Fact]
     public void StandardZ80Sample_AssemblesToExactExpectedBytes()
     {

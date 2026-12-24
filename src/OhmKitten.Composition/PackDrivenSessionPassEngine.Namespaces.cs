@@ -18,12 +18,12 @@ internal sealed partial class PackDrivenSessionPassEngine
         private readonly Dictionary<(string File, string Name), string?> _localNames = new();
         private readonly HashSet<string> _definedNames = new(StringComparer.Ordinal);
         private readonly HashSet<string> _baseNames = new(StringComparer.Ordinal);
-        private readonly HashSet<string> _namespaceLabels = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _namespaceLabelSegments = new(StringComparer.Ordinal);
         private readonly HashSet<string> _namespaceEquNames = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _namespaceEquExpressions = new(StringComparer.Ordinal);
         private readonly Dictionary<string, SegmentPosition> _relocatableLocationMarkers = new(StringComparer.Ordinal);
         private readonly Dictionary<string, SymbolValue> _resolvedNamespaceEquValues = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, (SourceLocation Location, LineProvenance Provenance, bool SegmentRelocatable)> _namespaceEquSites = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, (SourceLocation Location, LineProvenance Provenance, int? RelocatableSegment)> _namespaceEquSites = new(StringComparer.Ordinal);
         private bool _lastExpressionHasNamespaceRelocation;
         private string? _namespace;
 
@@ -41,6 +41,7 @@ internal sealed partial class PackDrivenSessionPassEngine
             ExpandedLineNode expanded,
             string? group,
             ModuleTracker modules,
+            int segment,
             bool currentSegmentRelocatable)
         {
             var line = expanded.Line;
@@ -68,12 +69,12 @@ internal sealed partial class PackDrivenSessionPassEngine
 
             if (scoped.IsQualified && !IsEquOrAsetLine(line))
             {
-                _namespaceLabels.Add(key);
+                _namespaceLabelSegments[key] = segment;
             }
             else if (scoped.IsQualified && TryGetEquExpression(line, out var expression))
             {
                 _namespaceEquNames.Add(key);
-                _namespaceEquSites[key] = (line.Location, expanded.Provenance, currentSegmentRelocatable);
+                _namespaceEquSites[key] = (line.Location, expanded.Provenance, currentSegmentRelocatable ? segment : null);
                 var options = new ExpressionParserOptions(
                     _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.MultiplicativePrecedence),
                     _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.AllowPercentLeadingSymbols));
@@ -119,61 +120,67 @@ internal sealed partial class PackDrivenSessionPassEngine
         private bool IsCurrentSegmentRelocatable =>
             _currentSegment?.Placement.Kind == SegmentPlacementKind.Relocatable;
 
-        private bool IsRelocatableNamespaceEqu(string name) =>
-            IsRelocatableNamespaceEqu(name, new HashSet<string>(StringComparer.Ordinal));
+        // Only a proven absolute expression can be pruned. Keep unsupported
+        // combinations for the pass-two diagnostic, even inside larger expressions.
+        private readonly record struct EquDependency(int? Segment, bool Invalid = false)
+        {
+            public static EquDependency Absolute => default;
+            public static EquDependency Unsupported => new(null, Invalid: true);
+        }
 
-        private bool IsRelocatableNamespaceEqu(string name, HashSet<string> expandingEqus)
+        private EquDependency GetEquDependency(string name, HashSet<string> expandingEqus)
         {
             if (!_namespaceEquExpressions.TryGetValue(name, out var expression)
                 || !_namespaceEquSites.TryGetValue(name, out var site)
                 || !expandingEqus.Add(name))
             {
-                return false;
+                return default;
             }
 
             var options = new ExpressionParserOptions(
                 _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.MultiplicativePrecedence),
                 _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.AllowPercentLeadingSymbols));
             var parsed = _engine._expressionParser.Parse(expression, options, site.Location);
-            var isRelocatable = parsed.Node is not null
-                && NamespaceEquExpressionHasRelocation(
-                    parsed.Node,
-                    site.Location.SourceName,
-                    site.SegmentRelocatable,
-                    expandingEqus);
+            var dependency = parsed.Node is null
+                ? default
+                : GetExpressionDependency(parsed.Node, site.Location.SourceName, site.RelocatableSegment, expandingEqus);
             expandingEqus.Remove(name);
-            return isRelocatable;
+            return dependency;
         }
 
-        private bool NamespaceEquExpressionHasRelocation(
+        private EquDependency GetExpressionDependency(
             ExpressionNode node,
             string sourceName,
-            bool currentSegmentRelocatable,
+            int? currentSegment,
             HashSet<string> expandingEqus)
         {
             switch (node.Kind)
             {
                 case ExpressionNodeKind.CurrentLocation:
-                    return currentSegmentRelocatable;
+                    return new EquDependency(currentSegment);
                 case ExpressionNodeKind.SymbolReference:
                     var reference = ResolveNamespaceEquReference(sourceName, node.Name!);
-                    return reference is not null
-                        && (_namespaceLabels.Contains(reference)
-                            || _relocatableLocationMarkers.ContainsKey(reference)
-                            || IsRelocatableNamespaceEqu(reference, expandingEqus));
+                    if (reference is null) return default;
+                    return _namespaceLabelSegments.TryGetValue(reference, out var segment)
+                        ? new EquDependency(segment)
+                        : GetEquDependency(reference, expandingEqus);
                 case ExpressionNodeKind.UnaryOperation:
-                    return NamespaceEquExpressionHasRelocation(node.Operand!, sourceName, currentSegmentRelocatable, expandingEqus);
+                    var operand = GetExpressionDependency(node.Operand!, sourceName, currentSegment, expandingEqus);
+                    return operand == EquDependency.Absolute || node.OperatorToken == "+" ? operand : EquDependency.Unsupported;
                 case ExpressionNodeKind.BinaryOperation:
-                    var leftIsRelocatable = NamespaceEquExpressionHasRelocation(node.Left!, sourceName, currentSegmentRelocatable, expandingEqus);
-                    var rightIsRelocatable = NamespaceEquExpressionHasRelocation(node.Right!, sourceName, currentSegmentRelocatable, expandingEqus);
+                    var left = GetExpressionDependency(node.Left!, sourceName, currentSegment, expandingEqus);
+                    var right = GetExpressionDependency(node.Right!, sourceName, currentSegment, expandingEqus);
+                    if (left.Invalid || right.Invalid) return EquDependency.Unsupported;
+                    if (left == EquDependency.Absolute && right == EquDependency.Absolute) return EquDependency.Absolute;
                     return node.OperatorToken switch
                     {
-                        "+" => leftIsRelocatable != rightIsRelocatable,
-                        "-" => leftIsRelocatable && !rightIsRelocatable,
-                        _ => leftIsRelocatable || rightIsRelocatable,
+                        "+" when left == EquDependency.Absolute => right,
+                        "+" or "-" when right == EquDependency.Absolute => left,
+                        "-" when left.Segment == right.Segment => EquDependency.Absolute,
+                        _ => EquDependency.Unsupported,
                     };
                 default:
-                    return false;
+                    return default;
             }
         }
 
@@ -194,7 +201,7 @@ internal sealed partial class PackDrivenSessionPassEngine
         {
             foreach (var name in _namespaceEquExpressions.Keys.ToArray())
             {
-                if (!IsRelocatableNamespaceEqu(name))
+                if (GetEquDependency(name, new HashSet<string>(StringComparer.Ordinal)) == EquDependency.Absolute)
                 {
                     _namespaceEquExpressions.Remove(name);
                     _namespaceEquSites.Remove(name);
@@ -410,12 +417,7 @@ internal sealed partial class PackDrivenSessionPassEngine
                     : hidden.Address.ToString(CultureInfo.InvariantCulture);
             }
 
-            if (IsRelocatableNamespaceEqu(boundName))
-            {
-                return boundName;
-            }
-
-            if (_namespaceLabels.Contains(boundName) || _namespaceEquNames.Contains(boundName))
+            if (_namespaceLabelSegments.ContainsKey(boundName) || _namespaceEquNames.Contains(boundName))
             {
                 return boundName;
             }
@@ -501,7 +503,7 @@ internal sealed partial class PackDrivenSessionPassEngine
                     }
 
                     _bridge.ReportDiagnostic(new Diagnostic(SyntaxErrorCode, loc,
-                        $"Ambiguous operand '{name}'. Qualify it as NAMESPACE::{name}."), provenance);
+                        $"Ambiguous operand '{name}'. Qualify it as <namespace>::{name}."), provenance);
                     return name;
                 }
 

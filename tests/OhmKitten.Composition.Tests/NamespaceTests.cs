@@ -79,7 +79,8 @@ public sealed class NamespaceTests
                 NAMESPACE TWO
             item: DB 1
             """);
-        Assert.Contains(result.Diagnostics, d => d.Message.Contains("Ambiguous"));
+        Assert.Contains(result.Diagnostics, d =>
+            d.Message == "Ambiguous operand 'item'. Qualify it as <namespace>::item.");
     }
 
     [Fact]
@@ -205,6 +206,23 @@ public sealed class NamespaceTests
 
         Assert.True(linked.IsSuccess);
         Assert.Equal(new byte[] { 0x02, 0x80, 0x00 }, Assert.Single(linked.Value.Images).CopyBytes());
+    }
+
+    [Fact]
+    public void ReopeningNamespaceStartsANewSegmentForEquDifferences()
+    {
+        using var asm = Create();
+        var result = asm.Assemble("""
+                NAMESPACE DATA
+            start: DB 7
+                NAMESPACE DATA
+            finish: DB 8
+            span EQU finish-start
+            """);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Diagnostics, d =>
+            d.Message == "A namespace EQU must resolve to one relocatable label plus an absolute value.");
     }
 
     [Fact]
