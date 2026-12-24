@@ -228,7 +228,7 @@ public sealed class NamespaceTests
     public void AbsoluteOrgEquCanAddRelocatableLabelBeforeItsDefinition()
     {
         using var asm = Create();
-        var obj = asm.AssembleToObject(" NAMESPACE DATA\ntarget: DB 0\n NAMESPACE CODE\n ORG 0x4000\n DW address\naddress EQU $+DATA::target");
+        var obj = asm.AssembleToObject(" NAMESPACE DATA\ntarget: DS 4\n NAMESPACE CODE\n ORG 1\n DW address\naddress EQU $+DATA::target");
         Assert.True(obj.IsSuccess);
 
         var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
@@ -238,7 +238,7 @@ public sealed class NamespaceTests
             });
 
         Assert.True(linked.IsSuccess);
-        Assert.Equal(new byte[] { 0x00, 0xC0 }, linked.Value.Images.Single(image => image.StartAddress.Value == 0x4000).CopyBytes());
+        Assert.Equal(new byte[] { 0x03, 0x80 }, linked.Value.Images.Single(image => image.StartAddress.Value == 1).CopyBytes());
     }
 
     [Fact]
