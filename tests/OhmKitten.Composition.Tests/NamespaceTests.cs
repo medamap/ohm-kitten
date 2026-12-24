@@ -243,6 +243,22 @@ public sealed class NamespaceTests
     }
 
     [Fact]
+    public void FixedOrgLocationAndLabelGiveAbsoluteDistance()
+    {
+        using var asm = Create();
+        var result = asm.Assemble("""
+                NAMESPACE DATA
+                ORG 0x8000
+            start: DB 7
+            span EQU $-DATA::start
+                DW span
+            """);
+
+        Assert.True(result.Success, string.Join(" | ", result.Diagnostics.Select(d => d.Message)));
+        Assert.Equal(new byte[] { 7, 1, 0 }, result.Image.ToArray());
+    }
+
+    [Fact]
     public void AbsoluteOrgEquCanAddRelocatableLabelBeforeItsDefinition()
     {
         using var asm = Create();

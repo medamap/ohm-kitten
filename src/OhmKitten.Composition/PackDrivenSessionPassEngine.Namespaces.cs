@@ -18,7 +18,8 @@ internal sealed partial class PackDrivenSessionPassEngine
         private readonly Dictionary<(string File, string Name), string?> _localNames = new();
         private readonly HashSet<string> _definedNames = new(StringComparer.Ordinal);
         private readonly HashSet<string> _baseNames = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, int> _namespaceLabelSegments = new(StringComparer.Ordinal);
+        // A numeric ORG makes both labels and $ absolute for EQU arithmetic.
+        private readonly Dictionary<string, int?> _namespaceLabelSegments = new(StringComparer.Ordinal);
         private readonly HashSet<string> _namespaceEquNames = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _namespaceEquExpressions = new(StringComparer.Ordinal);
         private readonly Dictionary<string, SegmentPosition> _relocatableLocationMarkers = new(StringComparer.Ordinal);
@@ -41,8 +42,7 @@ internal sealed partial class PackDrivenSessionPassEngine
             ExpandedLineNode expanded,
             string? group,
             ModuleTracker modules,
-            int segment,
-            bool currentSegmentRelocatable)
+            int? relocatableSegment)
         {
             var line = expanded.Line;
             var name = line.Symbol!;
@@ -69,12 +69,12 @@ internal sealed partial class PackDrivenSessionPassEngine
 
             if (scoped.IsQualified && !IsEquOrAsetLine(line))
             {
-                _namespaceLabelSegments[key] = segment;
+                _namespaceLabelSegments[key] = relocatableSegment;
             }
             else if (scoped.IsQualified && TryGetEquExpression(line, out var expression))
             {
                 _namespaceEquNames.Add(key);
-                _namespaceEquSites[key] = (line.Location, expanded.Provenance, currentSegmentRelocatable ? segment : null);
+                _namespaceEquSites[key] = (line.Location, expanded.Provenance, relocatableSegment);
                 var options = new ExpressionParserOptions(
                     _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.MultiplicativePrecedence),
                     _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.AllowPercentLeadingSymbols));
@@ -290,6 +290,13 @@ internal sealed partial class PackDrivenSessionPassEngine
                     value = new RelocationValue(null, ToSignedValue(node.Literal!.Value.Value));
                     return true;
                 case ExpressionNodeKind.SymbolReference:
+                    if (_namespaceLabelSegments.TryGetValue(node.Name!, out var segment) && segment is null)
+                    {
+                        var resolved = _resolver.TryResolveKnownValue(node.Name!, out var address);
+                        value = new RelocationValue(null, ToSignedValue(address));
+                        return resolved;
+                    }
+
                     if (_labelSegmentPositions.TryGetValue(node.Name!, out var labelPosition)
                         || _relocatableLocationMarkers.TryGetValue(node.Name!, out labelPosition))
                     {
