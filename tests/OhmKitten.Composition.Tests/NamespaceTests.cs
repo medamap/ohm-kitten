@@ -174,15 +174,16 @@ public sealed class NamespaceTests
     public void RelativeBranchFromNamespaceToAbsoluteLabelUsesFinalSourceAddress()
     {
         using var asm = Create();
-        var obj = asm.AssembleToObject("""
+        var source = """
                  ORG 0x1000
             fixed: NOP
-            NAMESPACE CODE
+                 NAMESPACE CODE
                  JR fixed
-            """);
-        Assert.True(obj.IsSuccess, string.Join(" | ", obj.Diagnostics.Select(diagnostic => diagnostic.Message)));
+            """;
+        var assembly = asm.Assemble(source);
+        Assert.True(assembly.Success, string.Join(" | ", assembly.Diagnostics.Select(diagnostic => diagnostic.Message)));
 
-        var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
+        var linked = asm.Link([new NamedSourceObject("main", assembly.SourceObject!)],
             new LinkOptions(LinkMode.RespectAllOrg)
             {
                 NamespacePlacements = [new NamespacePlacement("CODE", new Address(0x1001))]
