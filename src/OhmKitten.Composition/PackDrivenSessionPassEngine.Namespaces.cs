@@ -319,19 +319,29 @@ internal sealed partial class PackDrivenSessionPassEngine
                 return _locationCounter.ToString(CultureInfo.InvariantCulture);
             }
 
-            var offset = _currentSegment.Bytes.Count;
-            var name = string.Concat(RelocatableLocationMarkerPrefix, offset.ToString(CultureInfo.InvariantCulture));
+            return RelocatableLocationFixupText(new SegmentPosition(_currentSegment.Id, checked((int)_locationCounter)));
+        }
+
+        private string RelocatableLocationFixupText(SegmentPosition position)
+        {
+            var name = string.Concat(
+                RelocatableLocationMarkerPrefix,
+                position.SegmentId.Value,
+                "_",
+                position.Offset.ToString(CultureInfo.InvariantCulture));
             var suffix = 0;
             while (_knownSymbols.Contains(name) || _relocatableLocationMarkers.ContainsKey(name))
             {
                 name = string.Concat(
                     RelocatableLocationMarkerPrefix,
-                    offset.ToString(CultureInfo.InvariantCulture),
+                    position.SegmentId.Value,
+                    "_",
+                    position.Offset.ToString(CultureInfo.InvariantCulture),
                     "_",
                     (++suffix).ToString(CultureInfo.InvariantCulture));
             }
 
-            _relocatableLocationMarkers[name] = new SegmentPosition(_currentSegment.Id, offset);
+            _relocatableLocationMarkers[name] = position;
             return name;
         }
 

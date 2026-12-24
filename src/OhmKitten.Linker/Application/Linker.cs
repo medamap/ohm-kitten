@@ -531,8 +531,10 @@ public sealed class Linker : ILinker
                 var patchAddress = startsBySegment[segment] + fixup.Position.Offset;
                 var symbols = WithRelocatableLocationSymbols(
                     fixup.ExpressionText,
+                    owner,
+                    startsBySegment,
                     exports,
-                    startsBySegment[segment]);
+                    segment);
 
                 if (!_evaluator.TryEvaluate(fixup.ExpressionText, symbols, out var target))
                 {
@@ -585,8 +587,10 @@ public sealed class Linker : ILinker
 
     private static IReadOnlyDictionary<string, long> WithRelocatableLocationSymbols(
         string expressionText,
+        NamedSourceObject owner,
+        IReadOnlyDictionary<Segment, long> startsBySegment,
         IReadOnlyDictionary<string, long> exports,
-        long segmentStart)
+        Segment sourceSegment)
     {
         Dictionary<string, long>? symbols = null;
         var searchFrom = 0;
@@ -598,13 +602,16 @@ public sealed class Linker : ILinker
                 break;
             }
 
-            if (!IsFixupExpressionBoundary(expressionText, markerStart))
+            if (!IsFixupExpressionBoundaryBefore(expressionText, markerStart))
             {
                 searchFrom = markerStart + RelocatableLocationMarkerPrefix.Length;
                 continue;
             }
 
-            var offsetStart = markerStart + RelocatableLocationMarkerPrefix.Length;
+            var segmentIdStart = markerStart + RelocatableLocationMarkerPrefix.Length;
+            var separator = expressionText.IndexOf('_', segmentIdStart);
+            var hasSegmentId = separator > segmentIdStart;
+            var offsetStart = hasSegmentId ? separator + 1 : segmentIdStart;
             var offsetEnd = offsetStart;
             while (offsetEnd < expressionText.Length && char.IsAsciiDigit(expressionText[offsetEnd]))
             {
@@ -630,7 +637,7 @@ public sealed class Linker : ILinker
                 markerEnd++;
             }
 
-            if (!IsFixupExpressionBoundary(expressionText, markerEnd))
+            if (!IsFixupExpressionBoundaryAfter(expressionText, markerEnd))
             {
                 searchFrom = markerEnd;
                 continue;
@@ -638,16 +645,23 @@ public sealed class Linker : ILinker
 
             symbols ??= CopySymbols(exports);
             var marker = expressionText[markerStart..markerEnd];
-            symbols[marker] = segmentStart + offset;
+            var targetSegment = hasSegmentId
+                ? FindSegment(owner, new SegmentId(expressionText[segmentIdStart..separator]))
+                : sourceSegment;
+            symbols[marker] = startsBySegment[targetSegment] + offset;
             searchFrom = markerEnd;
         }
 
         return symbols ?? exports;
     }
 
-    private static bool IsFixupExpressionBoundary(string expressionText, int position) =>
+    private static bool IsFixupExpressionBoundaryBefore(string expressionText, int position) =>
         position == 0
-        || position == expressionText.Length
+        || char.IsWhiteSpace(expressionText[position - 1])
+        || expressionText[position - 1] is '(' or ')' or '+' or '-' or '*' or '/' or '=' or '<' or '>' or '&' or '|' or '^' or '~';
+
+    private static bool IsFixupExpressionBoundaryAfter(string expressionText, int position) =>
+        position == expressionText.Length
         || char.IsWhiteSpace(expressionText[position])
         || expressionText[position] is '(' or ')' or '+' or '-' or '*' or '/' or '=' or '<' or '>' or '&' or '|' or '^' or '~';
 

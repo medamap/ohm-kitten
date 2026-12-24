@@ -198,6 +198,23 @@ public sealed class NamespaceTests
     }
 
     [Fact]
+    public void CurrentLocationAddendInParenthesesUsesFinalLinkAddress()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject(" NAMESPACE CODE\n DW $+1");
+        Assert.True(obj.IsSuccess);
+
+        var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
+            new LinkOptions(LinkMode.IgnoreSingleOrg)
+            {
+                NamespacePlacements = [new NamespacePlacement("CODE", new Address(0x8000))]
+            });
+
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 0x01, 0x80 }, Assert.Single(linked.Value.Images).CopyBytes());
+    }
+
+    [Fact]
     public void RelativeBranchFromNamespaceToAbsoluteLabelUsesFinalSourceAddress()
     {
         using var asm = OhmAssembler.Create(builder => builder.AddCpuPack(BuildShippedZ80Pack()));
