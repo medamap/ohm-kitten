@@ -18,13 +18,12 @@ internal sealed partial class PackDrivenSessionPassEngine
         private readonly Dictionary<(string File, string Name), string?> _localNames = new();
         private readonly HashSet<string> _definedNames = new(StringComparer.Ordinal);
         private readonly HashSet<string> _baseNames = new(StringComparer.Ordinal);
-        // A numeric ORG makes both labels and $ absolute for EQU arithmetic.
-        private readonly Dictionary<string, int?> _namespaceLabelSegments = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _namespaceLabelSegments = new(StringComparer.Ordinal);
         private readonly HashSet<string> _namespaceEquNames = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _namespaceEquExpressions = new(StringComparer.Ordinal);
         private readonly Dictionary<string, SegmentPosition> _relocatableLocationMarkers = new(StringComparer.Ordinal);
         private readonly Dictionary<string, SymbolValue> _resolvedNamespaceEquValues = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, (SourceLocation Location, LineProvenance Provenance, int? RelocatableSegment)> _namespaceEquSites = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, (SourceLocation Location, LineProvenance Provenance, EquDependency CurrentLocation)> _namespaceEquSites = new(StringComparer.Ordinal);
         private bool _lastExpressionHasNamespaceRelocation;
         private string? _namespace;
 
@@ -42,7 +41,8 @@ internal sealed partial class PackDrivenSessionPassEngine
             ExpandedLineNode expanded,
             string? group,
             ModuleTracker modules,
-            int? relocatableSegment)
+            int segment,
+            bool currentSegmentRelocatable)
         {
             var line = expanded.Line;
             var name = line.Symbol!;
@@ -69,12 +69,13 @@ internal sealed partial class PackDrivenSessionPassEngine
 
             if (scoped.IsQualified && !IsEquOrAsetLine(line))
             {
-                _namespaceLabelSegments[key] = relocatableSegment;
+                _namespaceLabelSegments[key] = segment;
             }
             else if (scoped.IsQualified && TryGetEquExpression(line, out var expression))
             {
                 _namespaceEquNames.Add(key);
-                _namespaceEquSites[key] = (line.Location, expanded.Provenance, relocatableSegment);
+                _namespaceEquSites[key] = (line.Location, expanded.Provenance,
+                    new EquDependency(segment, FixedLocation: !currentSegmentRelocatable));
                 var options = new ExpressionParserOptions(
                     _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.MultiplicativePrecedence),
                     _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.AllowPercentLeadingSymbols));
@@ -122,8 +123,9 @@ internal sealed partial class PackDrivenSessionPassEngine
 
         // Only a proven absolute expression can be pruned. Keep unsupported
         // combinations for the pass-two diagnostic, even inside larger expressions.
-        private readonly record struct EquDependency(int? Segment, bool Invalid = false)
+        private readonly record struct EquDependency(int? Segment, bool Invalid = false, bool FixedLocation = false)
         {
+            public bool IsAbsolute => this == Absolute || FixedLocation;
             public static EquDependency Absolute => default;
             public static EquDependency Unsupported => new(null, Invalid: true);
         }
@@ -143,7 +145,7 @@ internal sealed partial class PackDrivenSessionPassEngine
             var parsed = _engine._expressionParser.Parse(expression, options, site.Location);
             var dependency = parsed.Node is null
                 ? default
-                : GetExpressionDependency(parsed.Node, site.Location.SourceName, site.RelocatableSegment, expandingEqus);
+                : GetExpressionDependency(parsed.Node, site.Location.SourceName, site.CurrentLocation, expandingEqus);
             expandingEqus.Remove(name);
             return dependency;
         }
@@ -151,13 +153,13 @@ internal sealed partial class PackDrivenSessionPassEngine
         private EquDependency GetExpressionDependency(
             ExpressionNode node,
             string sourceName,
-            int? currentSegment,
+            EquDependency currentLocation,
             HashSet<string> expandingEqus)
         {
             switch (node.Kind)
             {
                 case ExpressionNodeKind.CurrentLocation:
-                    return new EquDependency(currentSegment);
+                    return currentLocation;
                 case ExpressionNodeKind.SymbolReference:
                     var reference = ResolveNamespaceEquReference(sourceName, node.Name!);
                     if (reference is null) return default;
@@ -165,18 +167,21 @@ internal sealed partial class PackDrivenSessionPassEngine
                         ? new EquDependency(segment)
                         : GetEquDependency(reference, expandingEqus);
                 case ExpressionNodeKind.UnaryOperation:
-                    var operand = GetExpressionDependency(node.Operand!, sourceName, currentSegment, expandingEqus);
-                    return operand == EquDependency.Absolute || node.OperatorToken == "+" ? operand : EquDependency.Unsupported;
+                    var operand = GetExpressionDependency(node.Operand!, sourceName, currentLocation, expandingEqus);
+                    if (node.OperatorToken == "+") return operand;
+                    return operand.IsAbsolute ? EquDependency.Absolute : EquDependency.Unsupported;
                 case ExpressionNodeKind.BinaryOperation:
-                    var left = GetExpressionDependency(node.Left!, sourceName, currentSegment, expandingEqus);
-                    var right = GetExpressionDependency(node.Right!, sourceName, currentSegment, expandingEqus);
+                    var left = GetExpressionDependency(node.Left!, sourceName, currentLocation, expandingEqus);
+                    var right = GetExpressionDependency(node.Right!, sourceName, currentLocation, expandingEqus);
                     if (left.Invalid || right.Invalid) return EquDependency.Unsupported;
-                    if (left == EquDependency.Absolute && right == EquDependency.Absolute) return EquDependency.Absolute;
+                    // Fixed ORG makes $ an absolute addend, but its distance
+                    // from a label in the same segment is still constant.
                     return node.OperatorToken switch
                     {
-                        "+" when left == EquDependency.Absolute => right,
-                        "+" or "-" when right == EquDependency.Absolute => left,
                         "-" when left.Segment == right.Segment => EquDependency.Absolute,
+                        "+" or "-" when right.IsAbsolute => left,
+                        "+" when left.IsAbsolute => right,
+                        _ when left.IsAbsolute && right.IsAbsolute => EquDependency.Absolute,
                         _ => EquDependency.Unsupported,
                     };
                 default:
@@ -201,7 +206,7 @@ internal sealed partial class PackDrivenSessionPassEngine
         {
             foreach (var name in _namespaceEquExpressions.Keys.ToArray())
             {
-                if (GetEquDependency(name, new HashSet<string>(StringComparer.Ordinal)) == EquDependency.Absolute)
+                if (GetEquDependency(name, new HashSet<string>(StringComparer.Ordinal)).IsAbsolute)
                 {
                     _namespaceEquExpressions.Remove(name);
                     _namespaceEquSites.Remove(name);
@@ -290,13 +295,6 @@ internal sealed partial class PackDrivenSessionPassEngine
                     value = new RelocationValue(null, ToSignedValue(node.Literal!.Value.Value));
                     return true;
                 case ExpressionNodeKind.SymbolReference:
-                    if (_namespaceLabelSegments.TryGetValue(node.Name!, out var segment) && segment is null)
-                    {
-                        var resolved = _resolver.TryResolveKnownValue(node.Name!, out var address);
-                        value = new RelocationValue(null, ToSignedValue(address));
-                        return resolved;
-                    }
-
                     if (_labelSegmentPositions.TryGetValue(node.Name!, out var labelPosition)
                         || _relocatableLocationMarkers.TryGetValue(node.Name!, out labelPosition))
                     {

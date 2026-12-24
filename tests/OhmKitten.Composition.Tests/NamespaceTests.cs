@@ -243,6 +243,25 @@ public sealed class NamespaceTests
     }
 
     [Fact]
+    public void ForwardEquAliasUnderOrgRelocatesWithItsTarget()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject("""
+                ORG 0x8000
+            DATA::alias EQU DATA::target
+                DW DATA::alias
+                DW DATA::target
+            DATA::target: DB 7
+            """);
+        Assert.True(obj.IsSuccess);
+
+        var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
+            new LinkOptions(LinkMode.IgnoreSingleOrg));
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 4, 0, 4, 0, 7 }, Assert.Single(linked.Value.Images).CopyBytes());
+    }
+
+    [Fact]
     public void FixedOrgLocationAndLabelGiveAbsoluteDistance()
     {
         using var asm = Create();

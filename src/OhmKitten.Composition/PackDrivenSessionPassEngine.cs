@@ -1401,8 +1401,8 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             _knownSymbols.Clear();
             var modules = new ModuleTracker();
             string? group = null;
-            var nextSegment = 0;
-            int? relocatableSegment = null;
+            var segment = 0;
+            var currentSegmentRelocatable = false;
             var options = new PseudoInstructionParserOptions(
                 _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.ColonAsDataSeparator),
                 _request.Configuration.StringLiteralEncodingCodePage);
@@ -1411,7 +1411,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                 var line = expanded.Line;
                 if (line.HasSymbol)
                 {
-                    IndexDefinition(expanded, group, modules, relocatableSegment);
+                    IndexDefinition(expanded, group, modules, segment, currentSegmentRelocatable);
                 }
 
                 foreach (var stmt in line.Statements)
@@ -1423,11 +1423,13 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                         if (pseudo.Node.Kind == PseudoInstructionKind.Namespace && ValidNamespace(pseudo.Node))
                         {
                             group = pseudo.Node.Operands[0].Text;
-                            relocatableSegment = nextSegment++;
+                            segment++;
+                            currentSegmentRelocatable = true;
                         }
                         else if (pseudo.Node.Kind == PseudoInstructionKind.Org)
                         {
-                            relocatableSegment = null;
+                            segment++;
+                            currentSegmentRelocatable = false;
                         }
                     }
 
