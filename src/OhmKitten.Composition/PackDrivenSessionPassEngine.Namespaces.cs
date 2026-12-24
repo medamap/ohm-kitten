@@ -159,6 +159,7 @@ internal sealed partial class PackDrivenSessionPassEngine
                     var reference = ResolveNamespaceEquReference(sourceName, node.Name!);
                     return reference is not null
                         && (_namespaceLabels.Contains(reference)
+                            || _relocatableLocationMarkers.ContainsKey(reference)
                             || IsRelocatableNamespaceEqu(reference, expandingEqus));
                 case ExpressionNodeKind.UnaryOperation:
                     return NamespaceEquExpressionHasRelocation(node.Operand!, sourceName, currentSegmentRelocatable, expandingEqus);
