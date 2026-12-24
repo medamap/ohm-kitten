@@ -8,15 +8,13 @@ Z80 パックを内蔵した NativeAOT 共有ライブラリです。実行側�
 
 ```sh
 dotnet publish src/OhmKitten.Native -c Release -r linux-x64 -o out
-cd out
-export LD_LIBRARY_PATH="$PWD"
-cc -std=c11 -I. ../samples/native/assemble.c ./OhmKitten.Native.so -o sample
-./sample
-cc -std=c11 -I. ../tests/native/abi.c ./OhmKitten.Native.so -o abi
-./abi
+cc -std=c11 -Iout samples/native/assemble.c -Lout -l:OhmKitten.Native.so -Wl,-rpath,'$ORIGIN' -o out/sample
+./out/sample
+cc -std=c11 -Iout tests/native/abi.c -Lout -l:OhmKitten.Native.so -Wl,-rpath,'$ORIGIN' -o out/abi
+./out/abi
 ```
 
-[サンプル](../samples/native/assemble.c) は `ORG $8000`、`LD A,42`、`RET` を渡し、配置アドレスとバイト列を 16 進で表示します。期待出力は次の通りです。
+[サンプル](../samples/native/assemble.c) は `ORG $8000`、`LD A,42`、`RET` を渡し、配置アドレスとバイト列を 16 進で表示します。Linux x64 での実行結果は次の通りです。
 
 ```text
 8000: 3E 2A C9

@@ -48,13 +48,11 @@ jobs:
       - name: Run C client and ABI tests
         if: runner.os == 'Linux'
         run: |
-          cd out
-          export LD_LIBRARY_PATH="$PWD"
-          cc -std=c11 -Wall -Wextra -Werror -I. ../samples/native/assemble.c ./OhmKitten.Native.so -o sample
-          ./sample | tee actual.txt
+          cc -std=c11 -Wall -Wextra -Werror -Iout samples/native/assemble.c -Lout -l:OhmKitten.Native.so -Wl,-rpath,'$ORIGIN' -o out/sample
+          ./out/sample | tee actual.txt
           grep -Fx '8000: 3E 2A C9' actual.txt
-          cc -std=c11 -Wall -Wextra -Werror -I. ../tests/native/abi.c ./OhmKitten.Native.so -o abi
-          ./abi
+          cc -std=c11 -Wall -Wextra -Werror -Iout tests/native/abi.c -Lout -l:OhmKitten.Native.so -Wl,-rpath,'$ORIGIN' -o out/abi
+          ./out/abi
       - uses: actions/upload-artifact@v4
         with:
           name: OhmKitten.Native-${{ matrix.rid }}
@@ -64,4 +62,9 @@ jobs:
             out/ohm_kitten.h
       - name: Run solution tests
         if: always() && runner.os == 'Linux'
-        run: dotnet test OhmKitten.sln -c Release
+        shell: bash
+        run: |
+          dotnet test OhmKitten.sln -c Release > tests.log || { cat tests.log; exit 1; }
+          grep 'Passed!' tests.log
+          wc -c out/OhmKitten.Native.so
+          cat actual.txt
