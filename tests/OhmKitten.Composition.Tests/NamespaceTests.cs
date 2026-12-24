@@ -191,6 +191,23 @@ public sealed class NamespaceTests
     }
 
     [Fact]
+    public void ForwardNamespaceEquAliasKeepsPassValuesStable()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject(" NAMESPACE CODE\n DW alias\nalias EQU target\ntarget: NOP");
+        Assert.True(obj.IsSuccess);
+
+        var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
+            new LinkOptions(LinkMode.IgnoreSingleOrg)
+            {
+                NamespacePlacements = [new NamespacePlacement("CODE", new Address(0x8000))]
+            });
+
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 0x02, 0x80, 0x00 }, Assert.Single(linked.Value.Images).CopyBytes());
+    }
+
+    [Fact]
     public void CurrentLocationInNamespaceUsesFinalLinkAddress()
     {
         using var asm = Create();

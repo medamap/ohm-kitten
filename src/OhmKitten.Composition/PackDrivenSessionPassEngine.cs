@@ -1086,16 +1086,18 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                         && TryEvaluateExpression(node.Operands[0].Text, loc, provenance, out var symVal, out var equIsExtern, out var equExpression))
                     {
                         var kind = node.Kind == PseudoInstructionKind.Equ ? SymbolDefinitionKind.Equ : SymbolDefinitionKind.Aset;
-                        DefineSymbol(line.Symbol!, kind, symVal, line.Location, provenance);
-                        if (node.Kind == PseudoInstructionKind.Equ
-                            && equIsExtern
+                        var symbolKey = DefinitionKey(line.Symbol!, _namespace, _state.ModuleTracker, provenance);
+                        var isNamespaceRelocationEqu = node.Kind == PseudoInstructionKind.Equ
                             && _lastExpressionHasNamespaceRelocation
                             && !_state.ModuleTracker.IsModuleOpen
+                            && ScopedName.Parse(symbolKey).IsQualified;
+                        DefineSymbol(line.Symbol!, kind, isNamespaceRelocationEqu ? 0 : symVal, line.Location, provenance);
+                        if (isNamespaceRelocationEqu
+                            && equIsExtern
                             && equExpression is not null)
                         {
-                            var key = DefinitionKey(line.Symbol!, _namespace, _state.ModuleTracker, provenance);
-                            _namespaceEquExpressions[key] = equExpression;
-                            _namespaceEquSites[key] = (line.Location, provenance);
+                            _namespaceEquExpressions[symbolKey] = equExpression;
+                            _namespaceEquSites[symbolKey] = (line.Location, provenance);
                         }
                     }
                     break;
