@@ -225,6 +225,23 @@ public sealed class NamespaceTests
     }
 
     [Fact]
+    public void AbsoluteOrgEquCanAddRelocatableLabelBeforeItsDefinition()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject(" NAMESPACE DATA\ntarget: DB 0\n NAMESPACE CODE\n ORG 0x4000\n DW address\naddress EQU $+DATA::target");
+        Assert.True(obj.IsSuccess);
+
+        var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
+            new LinkOptions(LinkMode.RespectAllOrg)
+            {
+                NamespacePlacements = [new NamespacePlacement("DATA", new Address(0x8000))]
+            });
+
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 0x00, 0xC0 }, linked.Value.Images.Single(image => image.StartAddress.Value == 0x4000).CopyBytes());
+    }
+
+    [Fact]
     public void CurrentLocationInNamespaceUsesFinalLinkAddress()
     {
         using var asm = Create();

@@ -1100,7 +1100,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                             && equExpression is not null)
                         {
                             _namespaceEquExpressions[symbolKey] = equExpression;
-                            _namespaceEquSites[symbolKey] = (line.Location, provenance);
+                            _namespaceEquSites[symbolKey] = (line.Location, provenance, IsCurrentSegmentRelocatable);
                         }
                     }
                     break;
