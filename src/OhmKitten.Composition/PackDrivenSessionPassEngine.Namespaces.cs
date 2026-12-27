@@ -22,7 +22,8 @@ internal sealed partial class PackDrivenSessionPassEngine
         private readonly HashSet<string> _namespaceEquNames = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _namespaceEquExpressions = new(StringComparer.Ordinal);
         private readonly Dictionary<string, SegmentPosition> _relocatableLocationMarkers = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, SymbolValue> _resolvedNamespaceEquValues = new(StringComparer.Ordinal);
+        // A valid formula may have no representable object position. Diagnose only on export.
+        private readonly Dictionary<string, SymbolValue?> _resolvedNamespaceEquValues = new(StringComparer.Ordinal);
         private readonly Dictionary<string, (SourceLocation Location, LineProvenance Provenance, EquDependency CurrentLocation)> _namespaceEquSites = new(StringComparer.Ordinal);
         private bool _lastExpressionHasNamespaceRelocation;
         private string? _namespace;
@@ -232,6 +233,8 @@ internal sealed partial class PackDrivenSessionPassEngine
         {
             foreach (var pair in _namespaceEquExpressions)
             {
+                if (_state.ExternalEqus.ContainsKey(pair.Key)) continue;
+
                 if (TryCreateNamespaceEquValue(pair.Value, out var value))
                 {
                     _resolvedNamespaceEquValues[pair.Key] = value;
@@ -248,7 +251,7 @@ internal sealed partial class PackDrivenSessionPassEngine
             }
         }
 
-        private bool TryCreateNamespaceEquValue(string expression, out SymbolValue value)
+        private bool TryCreateNamespaceEquValue(string expression, out SymbolValue? value)
         {
             var options = new ExpressionParserOptions(
                 _bridge.CurrentSwitches.IsEnabled(SessionSwitchId.MultiplicativePrecedence),
@@ -260,11 +263,17 @@ internal sealed partial class PackDrivenSessionPassEngine
                 if (relocation.Position is { } position)
                 {
                     var offset = position.Offset + relocation.Addend;
-                    if (offset >= 0 && offset <= int.MaxValue)
+                    var segment = _segments.Find(s => s.Id == position.SegmentId);
+                    if (segment?.Placement.StartAddress is { } start)
                     {
-                        value = new SymbolValue.InSegment(new SegmentPosition(position.SegmentId, (int)offset));
+                        value = new SymbolValue.Absolute(start.Value + offset);
                         return true;
                     }
+
+                    value = segment is not null && offset >= 0 && offset <= segment.Bytes.Count
+                        ? new SymbolValue.InSegment(new SegmentPosition(position.SegmentId, (int)offset))
+                        : null;
+                    return true;
                 }
                 else
                 {
@@ -273,7 +282,7 @@ internal sealed partial class PackDrivenSessionPassEngine
                 }
             }
 
-            value = null!;
+            value = null;
             return false;
         }
 
@@ -415,6 +424,13 @@ internal sealed partial class PackDrivenSessionPassEngine
         private string FixupSymbolText(string name)
         {
             var boundName = _resolver.BoundNames.TryGetValue(name, out var bound) ? bound : name;
+            if (_state.ExternalEqus.TryGetValue(boundName, out var alias)
+                || (_pass1State is not null && _pass1State.ExternalEqus.TryGetValue(boundName, out alias)))
+            {
+                _resolver.UnresolvedExternSymbols.AddRange(alias.Names);
+                return alias.Expression;
+            }
+
             if (TryGetHiddenLabel(boundName, out var hidden))
             {
                 return hidden.RelocatablePosition is { } position
