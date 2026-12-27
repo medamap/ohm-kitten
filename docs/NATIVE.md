@@ -20,7 +20,7 @@ cc -std=c11 -Iout tests/native/abi.c -Lout -l:OhmKitten.Native.so -Wl,-rpath,'$O
 8000: 3E 2A C9
 ```
 
-Windows では Visual Studio の「C++ によるデスクトップ開発」を、macOS では Xcode Command Line Tools を用意します。各 OS 上で同じ publish コマンドの RID を変更します。
+Windows では Visual Studio の「C++ によるデスクトップ開発」を用意します。各 OS 上で同じ publish コマンドの RID を変更します。
 
 | RID | 共有ライブラリ | エクスポート確認 |
 | --- | --- | --- |
@@ -31,6 +31,19 @@ Windows では Visual Studio の「C++ によるデスクトップ開発」を�
 同梱の [ohm_kitten.h](../src/OhmKitten.Native/ohm_kitten.h) をインクルードし、ターゲットと同じアーキテクチャでリンクします。Windows ではインポートライブラリをリンクし DLL を実行ファイルの横に置きます。呼出規約は cdecl、構造体は標準アラインメントです。NativeAOT ライブラリはプロセス終了までロードしておきます。
 
 Windows で自分でビルドした場合は、`src/OhmKitten.Native/bin/Release/net10.0/win-x64/native/OhmKitten.Native.lib` をリンクに使います。
+
+## macOS でのビルドと実行
+
+.NET 10 SDK と Xcode Command Line Tools を用意します。Apple Silicon では次の手順でビルドし、リンク先を確認します。Intel Mac では RID を `osx-x64` に変更します。
+
+```sh
+dotnet publish src/OhmKitten.Native -c Release -r osx-arm64 -o out
+otool -L out/OhmKitten.Native.dylib
+```
+
+NativeAOT が追加する未使用の OpenSSL と Brotli のリンク指定をプロジェクトで除外しています。Homebrew の `openssl@3`、`brotli` やビルド時の `LIBRARY_PATH` 設定を不要にするための変更です。変更後の macOS 実機確認は 2026-12-27 に実施済みです。`LIBRARY_PATH` なしで publish が成功し、`otool -L` の出力に `libssl`、`libcrypto`、`libbrotli*` や Homebrew の絶対パスがないこと、ABI テストが通ることを確認しました。
+
+実行時は呼び出し元と同じアーキテクチャの dylib をローダーが参照できる場所に置きます。.NET SDK や Xcode は不要です。旧版の osx-arm64 ビルドでは、リンク時に Homebrew の `openssl@3` と `brotli` の lib ディレクトリを `LIBRARY_PATH` に指定する必要がありました。この方法で作成した dylib には絶対パスが記録されるため、実行先にも両パッケージが同じパスに必要です。
 
 ## 呼び出しと所有権
 

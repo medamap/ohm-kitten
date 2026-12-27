@@ -12,4 +12,11 @@
     <EmbeddedResource Include="../../packs/z80/z80.pack.json" LogicalName="z80.pack.json" />
     <None Update="ohm_kitten.h" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- NativeAOT expands SDK defaults into LinkerArg during OS setup, even
+       when the assembler uses neither OpenSSL nor Brotli. Keep bundled archives. -->
+  <Target Name="RemoveUnusedNativeDependencies" AfterTargets="SetupOSSpecificProps">
+    <ItemGroup>
+      <LinkerArg Remove="-lssl;-lcrypto;-lbrotlienc;-lbrotlidec;-lbrotlicommon" />
+    </ItemGroup>
+  </Target>
 </Project>
