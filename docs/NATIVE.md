@@ -41,7 +41,7 @@ dotnet publish src/OhmKitten.Native -c Release -r osx-arm64 -o out
 otool -L out/OhmKitten.Native.dylib
 ```
 
-NativeAOT が追加する未使用の OpenSSL と Brotli のリンク指定をプロジェクトで除外しています。Homebrew の `openssl@3`、`brotli` やビルド時の `LIBRARY_PATH` 設定を不要にするための変更です。変更後の macOS 実機確認は未実施です。配布前に、上記の出力に `libssl`、`libcrypto`、`libbrotli*` や Homebrew の絶対パスがないことを確認してください。
+NativeAOT が追加する未使用の OpenSSL と Brotli のリンク指定をプロジェクトで除外しています。Homebrew の `openssl@3`、`brotli` やビルド時の `LIBRARY_PATH` 設定を不要にするための変更です。変更後の macOS 実機確認は 2026-12-27 に実施済みです。`LIBRARY_PATH` なしで publish が成功し、`otool -L` の出力に `libssl`、`libcrypto`、`libbrotli*` や Homebrew の絶対パスがないこと、ABI テストが通ることを確認しました。
 
 実行時は呼び出し元と同じアーキテクチャの dylib をローダーが参照できる場所に置きます。.NET SDK や Xcode は不要です。旧版の osx-arm64 ビルドでは、リンク時に Homebrew の `openssl@3` と `brotli` の lib ディレクトリを `LIBRARY_PATH` に指定する必要がありました。この方法で作成した dylib には絶対パスが記録されるため、実行先にも両パッケージが同じパスに必要です。
 
