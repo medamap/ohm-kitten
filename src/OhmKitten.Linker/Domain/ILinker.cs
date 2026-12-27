@@ -5,6 +5,9 @@ namespace OhmKitten.Linker.Domain;
 /// <summary>Links named source objects into placed images (§2.4).</summary>
 public interface ILinker
 {
+    /// <summary>Preview local segment warnings before other link inputs are available.</summary>
+    Error? PreviewSegmentUses(NamedSourceObject owner) => null;
+
     /// <summary>
     /// Places segments, matches EXTRN against PUBLIC symbols, finalizes
     /// fixups, and splits the result at address gaps.

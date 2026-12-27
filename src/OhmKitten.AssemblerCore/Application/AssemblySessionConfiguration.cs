@@ -1,8 +1,12 @@
+using OhmKitten.Common.Domain;
+
 namespace OhmKitten.AssemblerCore.Application;
 
 /// <summary>Immutable per-session configuration supplied to <see cref="IAssemblySession"/>.</summary>
 public sealed class AssemblySessionConfiguration
 {
+    public AssemblyMode Mode { get; init; }
+
     public bool StrictNamespaces { get; init; }
 
     public const string DefaultCredits = "原作者：大貫信昭（OHM-Z80）、監督：ぽっぽ、マネージャー：藤堂胡桃、実装担当：雪代 晶、ピック";

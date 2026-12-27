@@ -63,6 +63,44 @@ internal sealed class SyntaxFixupExpressionEvaluator : IFixupExpressionEvaluator
         return true;
     }
 
+    public ExpressionOrigin GetOrigin(string expression, IReadOnlyDictionary<string, long> symbols,
+        Func<string, ExpressionOrigin> lookup)
+    {
+        var parsed = _parser.Parse(expression, _parserOptions);
+        if (parsed.Node is null) return lookup(expression);
+        var context = new ExpressionEvaluationContext(0, new DictionarySymbolResolver(symbols));
+        return Visit(parsed.Node);
+
+        ExpressionOrigin Visit(ExpressionNode node)
+        {
+            if (node.Kind == ExpressionNodeKind.SymbolReference)
+            {
+                var origin = lookup(node.Name!);
+                if (origin.Segment is not null || origin.CrossSegment) return origin;
+            }
+            if (node.Kind == ExpressionNodeKind.UnaryOperation)
+            {
+                var operand = Visit(node.Operand!);
+                if (node.OperatorToken == "+" || operand.CrossSegment) return operand;
+            }
+            if (node.Kind == ExpressionNodeKind.BinaryOperation)
+            {
+                var left = Visit(node.Left!);
+                var right = Visit(node.Right!);
+                if (left.CrossSegment || right.CrossSegment) return new(null, 0, true);
+                if (node.OperatorToken == "-" && left.Segment is not null && right.Segment is not null)
+                    return new(null, left.Offset - right.Offset, left.Segment != right.Segment);
+                if (node.OperatorToken == "+" && (left.Segment is null || right.Segment is null))
+                    return new(left.Segment ?? right.Segment, left.Offset + right.Offset);
+                if (node.OperatorToken == "-" && right.Segment is null)
+                    return new(left.Segment, left.Offset - right.Offset);
+            }
+
+            var value = _evaluator.Evaluate(node, context);
+            return new(null, value.IsResolved ? unchecked((int)value.Value) : 0);
+        }
+    }
+
     private sealed class DictionarySymbolResolver(IReadOnlyDictionary<string, long> symbols) : ISymbolResolver
     {
         public ExpressionValue ResolveSymbol(string name)

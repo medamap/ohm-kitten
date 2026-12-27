@@ -20,6 +20,16 @@ About the name: an abandoned newborn kitten was taken in and raised by a passing
 - Verification: in collation against a surviving period source, a generated image was confirmed to match the period binary exactly over its leading segment.
 - All **2,218 tests** in this snapshot pass.
 
+## Segment checks
+
+Traditional is the default. Use `--modern` or `--traditional` on the CLI, or set `AssembleOptions.Mode` to `AssemblyMode.Modern` or `AssemblyMode.Traditional`. An indented `$MODERN` or `$TRADITIONAL` statement overrides that default for the whole source object. Supplying both CLI choices or both source directives is an error. `--strict-namespaces` independently controls name lookup.
+
+The linker reads `SourceObject.Mode` for each input. Modern rejects a public symbol or fixup at an offset outside `0 <= offset < emitted length` and a distance between different segments used as a number. An EQU is a formula. Exporting it (including an automatic namespace export) or using its result can trigger a check. Locally detectable problems produce an assembly warning before the link decision.
+
+Use `--force-traditional` or `LinkOptions.ForceTraditional` to apply Traditional rules for one link. This leaves the objects unchanged. Existing Traditional errors, such as an unrepresentable relocatable export, still apply.
+
+Native OHMO section 8 contains a mode byte (0 Traditional, 1 Modern) followed by length-prefixed UTF-8 name and expression pairs. An empty name identifies a folded numeric use. Traditional objects without deferred expressions omit this section, as do legacy objects. A missing section always means Traditional.
+
 ## Building and usage
 
 Requires the .NET 10 SDK.

@@ -59,6 +59,7 @@ public static class SessionOptionsMapper
             noResponseMode: noResponseMode,
             initialBranchPolicy: initialBranchPolicy)
         {
+            Mode = options.Mode,
             StrictNamespaces = options.StrictNamespaces
         };
     }
@@ -83,6 +84,7 @@ public static class SessionOptionsMapper
             entryLabel: options.EntryLabel,
             entryAddress: options.EntryAddress)
         {
+            ForceTraditional = options.ForceTraditional,
             NamespacePlacements = options.NamespacePlacements
         };
     }

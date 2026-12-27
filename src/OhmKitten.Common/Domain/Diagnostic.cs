@@ -5,7 +5,7 @@ public readonly struct Diagnostic : IEquatable<Diagnostic>
 {
     private readonly string? _message;
 
-    public Diagnostic(DiagnosticCode code, SourceLocation? location, string message)
+    public Diagnostic(DiagnosticCode code, SourceLocation? location, string message, bool isWarning = false)
     {
         if (!code.IsValid)
         {
@@ -22,10 +22,13 @@ public readonly struct Diagnostic : IEquatable<Diagnostic>
             throw new ArgumentException("A diagnostic message must not be empty.", nameof(message));
         }
 
+        IsWarning = isWarning;
         Code = code;
         Location = location;
         _message = message;
     }
+
+    public bool IsWarning { get; }
 
     public DiagnosticCode Code { get; }
 
@@ -36,13 +39,14 @@ public readonly struct Diagnostic : IEquatable<Diagnostic>
     public bool IsValid => Code.IsValid && (!Location.HasValue || Location.Value.IsValid) && !string.IsNullOrWhiteSpace(_message);
 
     public bool Equals(Diagnostic other) =>
-        Code.Equals(other.Code)
+        IsWarning == other.IsWarning
+        && Code.Equals(other.Code)
         && Nullable.Equals(Location, other.Location)
         && string.Equals(_message, other._message, StringComparison.Ordinal);
 
     public override bool Equals(object? obj) => obj is Diagnostic other && Equals(other);
 
-    public override int GetHashCode() => HashCode.Combine(Code, Location, _message);
+    public override int GetHashCode() => HashCode.Combine(Code, Location, _message, IsWarning);
 
     public static bool operator ==(Diagnostic left, Diagnostic right) => left.Equals(right);
 

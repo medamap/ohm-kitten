@@ -35,7 +35,7 @@ public sealed class AssemblySessionResult
         AbortedByBatchStop = abortedByBatchStop;
     }
 
-    public bool Success => !AbortedByBatchStop && _diagnostics.Length == 0 && SourceObject is not null;
+    public bool Success => !AbortedByBatchStop && _diagnostics.All(d => d.IsWarning) && SourceObject is not null;
 
     public SourceObject? SourceObject { get; }
 

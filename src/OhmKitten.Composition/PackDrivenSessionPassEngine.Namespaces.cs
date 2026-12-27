@@ -270,13 +270,8 @@ internal sealed partial class PackDrivenSessionPassEngine
                     continue;
                 }
 
-                if (_namespaceEquSites.TryGetValue(pair.Key, out var site))
-                {
-                    _bridge.ReportDiagnostic(
-                        new Diagnostic(SyntaxErrorCode, site.Location,
-                            "A namespace EQU must resolve to one relocatable label plus an absolute value."),
-                        site.Provenance);
-                }
+                // Preserve the formula for the linker instead of exporting the pass placeholder.
+                _resolvedNamespaceEquValues[pair.Key] = null;
             }
         }
 
@@ -601,15 +596,19 @@ internal sealed partial class PackDrivenSessionPassEngine
 
         // Serialize the parsed tree so inferred names survive object serialization.
         // Parentheses preserve the source's precedence switch at link time.
-        private string FixupText(ExpressionNode node, SourceLocation loc, bool preservePosition = false) => node.Kind switch
+        private string FixupText(ExpressionNode node, SourceLocation loc, bool preservePosition = false) =>
+            Render(node, loc, FixupSymbolText, () => CurrentLocationFixupText(preservePosition));
+
+        private static string Render(ExpressionNode node, SourceLocation loc,
+            Func<string, string> symbol, Func<string> current) => node.Kind switch
         {
-            ExpressionNodeKind.SymbolReference => FixupSymbolText(node.Name!),
+            ExpressionNodeKind.SymbolReference => symbol(node.Name!),
             ExpressionNodeKind.NumericLiteral => node.Literal!.Value.OriginalText,
-            ExpressionNodeKind.CurrentLocation => CurrentLocationFixupText(preservePosition),
+            ExpressionNodeKind.CurrentLocation => current(),
             ExpressionNodeKind.LineNumber => loc.Line.ToString(CultureInfo.InvariantCulture),
-            ExpressionNodeKind.UnaryOperation => $"{node.OperatorToken}({FixupText(node.Operand!, loc, preservePosition)})",
+            ExpressionNodeKind.UnaryOperation => $"{node.OperatorToken}({Render(node.Operand!, loc, symbol, current)})",
             ExpressionNodeKind.BinaryOperation =>
-                $"({FixupText(node.Left!, loc, preservePosition)}{node.OperatorToken}{FixupText(node.Right!, loc, preservePosition)})",
+                $"({Render(node.Left!, loc, symbol, current)}{node.OperatorToken}{Render(node.Right!, loc, symbol, current)})",
             _ => throw new InvalidOperationException("Unexpected numeric expression node.")
         };
 

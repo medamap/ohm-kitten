@@ -1,8 +1,12 @@
+using OhmKitten.Common.Domain;
+
 namespace OhmKitten.Options.Domain;
 
 /// <summary>Immutable configuration values for an assembly operation.</summary>
 public sealed record AssembleOptions
 {
+    public AssemblyMode Mode { get; init; }
+
     public bool StrictNamespaces { get; init; }
 
     private CpuId _cpu = CpuId.Z80;

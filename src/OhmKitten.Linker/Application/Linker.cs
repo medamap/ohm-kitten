@@ -11,7 +11,7 @@ namespace OhmKitten.Linker.Application;
 /// input, link order, placement (base, conflict, overflow), overlap, duplicate
 /// exports, unresolved externals, unresolved or out-of-range fixups, entry.
 /// </remarks>
-public sealed class Linker : ILinker
+public sealed partial class Linker : ILinker
 {
     private const long AddressSpaceSize = 65536;
     private const string RelocatableLocationMarkerPrefix = "..__LLOC_";
@@ -80,6 +80,9 @@ public sealed class Linker : ILinker
         }
 
         var exports = symbols.Value;
+        var judgment = CheckSegmentUses(order.Value, request, startsBySegment, exports);
+        if (judgment.HasValue) return Result<LinkedOutput>.Failure(judgment.Value);
+
         var unresolved = FindUnresolvedExtern(order.Value, exports);
         if (unresolved.HasValue)
         {
@@ -590,7 +593,8 @@ public sealed class Linker : ILinker
         NamedSourceObject owner,
         IReadOnlyDictionary<Segment, long> startsBySegment,
         IReadOnlyDictionary<string, long> exports,
-        Segment sourceSegment)
+        Segment sourceSegment,
+        Dictionary<string, ExpressionOrigin>? locations = null)
     {
         Dictionary<string, long>? symbols = null;
         var searchFrom = 0;
@@ -655,8 +659,14 @@ public sealed class Linker : ILinker
             symbols ??= CopySymbols(exports);
             var marker = expressionText[markerStart..markerEnd];
             var targetSegment = hasSegmentId
-                ? FindSegment(owner, new SegmentId(expressionText[segmentIdStart..segmentIdEnd]))
+                ? owner.SourceObject.Segments.FirstOrDefault(s => s.Id.Value == expressionText[segmentIdStart..segmentIdEnd])
                 : sourceSegment;
+            if (targetSegment is null)
+            {
+                searchFrom = markerEnd;
+                continue;
+            }
+            locations?.TryAdd(marker, new ExpressionOrigin(targetSegment, offset));
             symbols[marker] = startsBySegment[targetSegment] + offset;
             searchFrom = markerEnd;
         }
