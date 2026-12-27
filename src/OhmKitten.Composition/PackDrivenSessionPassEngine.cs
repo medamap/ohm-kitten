@@ -1095,7 +1095,8 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                     }
 
                     if (node.Operands.Count == 1
-                        && TryEvaluateExpression(node.Operands[0].Text, loc, provenance, out var symVal, out var equIsExtern, out var equExpression))
+                        && TryEvaluateExpression(node.Operands[0].Text, loc, provenance, out var symVal, out var equIsExtern,
+                            out var equExpression, out _, isEqu: node.Kind == PseudoInstructionKind.Equ))
                     {
                         var kind = node.Kind == PseudoInstructionKind.Equ ? SymbolDefinitionKind.Equ : SymbolDefinitionKind.Aset;
                         var symbolKey = DefinitionKey(line.Symbol!, _namespace, _state.ModuleTracker, provenance);
@@ -2091,7 +2092,8 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             out uint value,
             out bool isExtern,
             out string? externExpression,
-            out CpuOperandLiteral? literalNotation)
+            out CpuOperandLiteral? literalNotation,
+            bool isEqu = false)
         {
             value = 0;
             isExtern = false;
@@ -2135,7 +2137,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             if (_lastExpressionHasNamespaceRelocation)
             {
                 isExtern = true;
-                externExpression = FixupText(parsed.Node, loc);
+                externExpression = FixupText(parsed.Node, loc, isEqu && _resolver.UnresolvedExternSymbols.Count == 0);
                 value = eval.IsResolved ? eval.Value : 0;
                 return true;
             }
