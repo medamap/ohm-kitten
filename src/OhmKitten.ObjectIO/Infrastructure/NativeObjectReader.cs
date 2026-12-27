@@ -131,6 +131,29 @@ internal static class NativeObjectReader
         List<Section> sections,
         ReadOnlySpan<byte> sectionsBody)
     {
+        var mode = AssemblyMode.Traditional;
+        var numeric = new List<string>();
+        var expressions = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (HasSection(sections, ObjectFormatConstants.SectionMode))
+        {
+            var reader = new ObjectFormatReader(FindPayload(sections, sectionsBody, ObjectFormatConstants.SectionMode));
+            if (!reader.TryReadByte(out var stamp) || !Enum.IsDefined((AssemblyMode)stamp))
+                return Result<SourceObject>.Failure(ObjectFormatErrors.BadValue("assembly mode"));
+            mode = (AssemblyMode)stamp;
+            while (reader.Remaining > 0)
+            {
+                if (!reader.TryReadLengthPrefixedBytes(out var key)
+                    || !reader.TryReadLengthPrefixedBytes(out var formula)
+                    || !ObjectFormatReader.TryDecodeUtf8(key, out var name)
+                    || !ObjectFormatReader.TryDecodeUtf8(formula, out var expression)
+                    || string.IsNullOrWhiteSpace(expression))
+                    return Result<SourceObject>.Failure(ObjectFormatErrors.BadValue("segment expression"));
+                if (name.Length == 0) numeric.Add(expression);
+                else if (!expressions.TryAdd(name, expression))
+                    return Result<SourceObject>.Failure(ObjectFormatErrors.BadValue("duplicate public expression"));
+            }
+        }
+
         var strings = DecodeStrings(FindPayload(sections, sectionsBody, ObjectFormatConstants.SectionStrings));
         if (strings.IsFailure)
         {
@@ -185,7 +208,7 @@ internal static class NativeObjectReader
         {
             return Result<SourceObject>.Success(Construct(
                 header, credits.Value, segments.Value, symbols.Value,
-                externs.Value, fixups.Value, sourceMap.Value, strings.Value));
+                externs.Value, fixups.Value, sourceMap.Value, strings.Value, mode, expressions, numeric));
         }
         catch (ArgumentException exception)
         {
@@ -695,7 +718,9 @@ internal static class NativeObjectReader
         DecodedExtern[] externs,
         DecodedFixup[] fixups,
         DecodedSourceMapEntry[] sourceMap,
-        string[] strings)
+        string[] strings,
+        AssemblyMode mode,
+        Dictionary<string, string> expressions, List<string> numeric)
     {
         var metadata = new SourceObjectMetadata(
             header.CpuId,
@@ -748,7 +773,7 @@ internal static class NativeObjectReader
                     (int)sourceMap[index].Column));
         }
 
-        return new SourceObject(metadata, builtSegments, builtSymbols, builtExterns, builtFixups, builtSourceMap);
+        return new SourceObject(metadata, builtSegments, builtSymbols, builtExterns, builtFixups, builtSourceMap, mode, expressions, numeric);
     }
 
     private static SegmentPlacement MakePlacement(DecodedSegment segment) =>
@@ -781,7 +806,8 @@ internal static class NativeObjectReader
             or ObjectFormatConstants.SectionExterns
             or ObjectFormatConstants.SectionFixups
             or ObjectFormatConstants.SectionSourceMap
-            or ObjectFormatConstants.SectionStrings;
+            or ObjectFormatConstants.SectionStrings
+            or ObjectFormatConstants.SectionMode;
 
     private sealed record Header(string CpuId, string DialectId, ushort Flags);
 

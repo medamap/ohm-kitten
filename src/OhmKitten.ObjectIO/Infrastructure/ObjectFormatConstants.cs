@@ -26,6 +26,8 @@ internal static class ObjectFormatConstants
 
     public const ushort SectionStrings = 7;
 
+    public const ushort SectionMode = 8;
+
     public const int SectionHeaderSize = 6;
 
     public const int ChecksumSize = 4;

@@ -1,4 +1,5 @@
 using System.Text;
+using OhmKitten.Common.Domain;
 using OhmKitten.AssemblerCore.Domain;
 
 namespace OhmKitten.ObjectIO.Infrastructure;
@@ -27,9 +28,32 @@ internal static class NativeObjectWriter
         WriteSourceMap(output, sourceObject.SourceMap, strings);
         WriteStrings(output, strings.Names);
 
+        // Absence is the Traditional stamp in legacy and minimal objects.
+        if (sourceObject.Mode != AssemblyMode.Traditional
+            || sourceObject.PublicExpressions.Count != 0 || sourceObject.NumericExpressions.Count != 0)
+            WriteMode(output, sourceObject);
+
         var body = output.ToArray();
         output.WriteUInt32(Crc32.Compute(body));
         return output.ToArray();
+    }
+
+    private static void WriteMode(ObjectFormatWriter output, SourceObject sourceObject)
+    {
+        var attributes = new ObjectFormatWriter();
+        attributes.WriteByte((byte)sourceObject.Mode);
+        foreach (var expression in sourceObject.NumericExpressions)
+        {
+            // Empty names designate numeric uses, never public symbols.
+            attributes.WriteString(string.Empty);
+            attributes.WriteString(expression);
+        }
+        foreach (var (name, expression) in sourceObject.PublicExpressions)
+        {
+            attributes.WriteString(name);
+            attributes.WriteString(expression);
+        }
+        WriteSection(output, ObjectFormatConstants.SectionMode, attributes.ToArray());
     }
 
     private static void WriteCredit(ObjectFormatWriter output, string credits)

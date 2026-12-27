@@ -50,8 +50,8 @@ public sealed class AssemblyResult
         AbortedByBatchStop = abortedByBatchStop;
     }
 
-    /// <summary>True when assembly and image placement succeeded without diagnostics or batch abort.</summary>
-    public bool Success => !AbortedByBatchStop && _diagnostics.Count == 0 && SourceObject is not null;
+    /// <summary>True when assembly and image placement succeeded without errors or batch abort.</summary>
+    public bool Success => !AbortedByBatchStop && _diagnostics.All(d => d.IsWarning) && SourceObject is not null;
 
     /// <summary>
     /// Bytes of the primary placed image (empty when failed or when no bytes were emitted).

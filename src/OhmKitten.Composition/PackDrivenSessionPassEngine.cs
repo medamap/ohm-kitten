@@ -4,6 +4,7 @@ using OhmKitten.AssemblerCore.Application;
 using OhmKitten.AssemblerCore.Domain;
 using OhmKitten.Common.Domain;
 using OhmKitten.CpuAbstraction.Domain;
+using OhmKitten.Linker.Domain;
 using OhmKitten.Symbols.Domain;
 using OhmKitten.Syntax.Application;
 using OhmKitten.Syntax.Domain;
@@ -28,6 +29,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
     private static readonly DiagnosticCode CantExitCode = MakeCode("OHM-STR-004");
     private static readonly DiagnosticCode PackSchemaCode = MakeCode(PackDiagnosticCodes.SchemaViolation);
 
+    private readonly ILinker _linker;
     private readonly ICpuPackRegistry _packRegistry;
     private readonly ILineParser _lineParser;
     private readonly IDollarCommandParser _dollarCommandParser;
@@ -50,6 +52,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
     }
 
     public PackDrivenSessionPassEngine(
+        ILinker linker,
         ICpuPackRegistry packRegistry,
         ILineParser lineParser,
         IDollarCommandParser dollarCommandParser,
@@ -66,6 +69,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
         IPackEncoder packEncoder,
         IPackConditionLowering packConditionLowering)
     {
+        _linker = linker ?? throw new ArgumentNullException(nameof(linker));
         _packRegistry = packRegistry ?? throw new ArgumentNullException(nameof(packRegistry));
         _lineParser = lineParser ?? throw new ArgumentNullException(nameof(lineParser));
         _dollarCommandParser = dollarCommandParser ?? throw new ArgumentNullException(nameof(dollarCommandParser));
@@ -169,6 +173,12 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
         var sourceObject = request.PassNumber == 2 && !bridge.AbortedByBatchStop
             ? runner.BuildSourceObject()
             : null;
+
+        if (sourceObject is not null
+            && _linker.PreviewSegmentUses(new NamedSourceObject(request.EntrySource, sourceObject)) is { } warning)
+        {
+            bridge.ReportDiagnostic(new Diagnostic(MakeCode("OHM-LNK-061"), null, warning.Message, isWarning: true));
+        }
 
         return new SessionPassExecutionResult(passState, runner.ListingRows, sourceObject);
     }
@@ -773,6 +783,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                 segments.Add(new Segment(seg.Id, seg.Placement, seg.Bytes.ToArray()));
             }
 
+            var expressions = new Dictionary<string, string>(StringComparer.Ordinal);
             var publicSymbols = new List<PublicSymbol>();
             foreach (var decl in _state.ModuleLinkage.GetPublicDeclarations())
             {
@@ -781,12 +792,9 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                 if (_state.ExternalEqus.ContainsKey(key)) continue;
                 if (_resolvedNamespaceEquValues.TryGetValue(key, out var equValue))
                 {
-                    if (equValue is null)
-                    {
-                        _bridge.ReportDiagnostic(new Diagnostic(SyntaxErrorCode, decl.Location.GetValueOrDefault(),
-                            $"Cannot export '{key}': its position is outside the relocatable segment."));
-                        continue;
-                    }
+                    if (equValue is not SymbolValue.InSegment)
+                        expressions[key] = _namespaceEquExpressions[key];
+                    if (equValue is null) continue;
 
                     publicSymbols.Add(new PublicSymbol(decl.Name, equValue));
                 }
@@ -796,6 +804,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                 }
                 else if (_state.SymbolTable.TryResolve(key, out var val))
                 {
+                    if (_fixedFormulas.TryGetValue(key, out var formula)) expressions[key] = formula();
                     publicSymbols.Add(new PublicSymbol(decl.Name, new SymbolValue.Absolute(val)));
                 }
             }
@@ -822,7 +831,10 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                 generatorVersion: "1.0.0",
                 credits: _request.Configuration.Credits);
 
-            return new SourceObject(metadata, segments, publicSymbols, externRefs, _fixups, sourceMapEntries);
+            return new SourceObject(metadata, segments, publicSymbols, externRefs, _fixups, sourceMapEntries,
+                _sourceMode ?? _request.Configuration.Mode, expressions,
+                _numericUses.Select(format => format()).Where(text => text.Contains('-')
+                    && text.Contains(RelocatableLocationMarkerPrefix, StringComparison.Ordinal)));
         }
 
         private bool IsEquOrAsetLine(LineNode line)
@@ -840,10 +852,68 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                 && res.Node.Kind is PseudoInstructionKind.Equ or PseudoInstructionKind.Aset;
         }
 
+        private AssemblyMode? _sourceMode;
+
+        // Preserve provenance for fixed ORG expressions without changing their emitted bytes.
+        // Bind now, then expand after all forward labels have acquired segment positions.
+        private readonly Dictionary<string, Func<string>> _fixedFormulas = new(StringComparer.Ordinal);
+        private readonly List<Func<string>> _numericUses = new();
+        private readonly Dictionary<SegmentPosition, string> _fixedMarkers = new();
+
+        private void CaptureFixedExpression(ExpressionNode node, SourceLocation loc, string? definition)
+        {
+            if (_resolver.BoundNames.Count == 0 && !ContainsCurrentLocation(node)) return;
+            var names = new Dictionary<string, string>(_resolver.BoundNames, StringComparer.Ordinal);
+            var current = ContainsCurrentLocation(node) ? CurrentLocationFixupText(true) : string.Empty;
+            string Format() => Render(node, loc, name =>
+            {
+                var key = names.GetValueOrDefault(name, name);
+                if (_labelSegmentPositions.TryGetValue(key, out var position))
+                {
+                    if (!_fixedMarkers.TryGetValue(position, out var marker))
+                        _fixedMarkers[position] = marker = RelocatableLocationFixupText(position);
+                    return marker;
+                }
+                if (_fixedFormulas.TryGetValue(key, out var formula))
+                {
+                    var expanded = formula();
+                    if (expanded.Contains(RelocatableLocationMarkerPrefix, StringComparison.Ordinal))
+                        return expanded;
+                }
+                return _resolver.TryResolveKnownValue(key, out var value)
+                    ? ToSignedValue(value).ToString(CultureInfo.InvariantCulture) : key;
+            }, () => current);
+
+            if (definition is null) _numericUses.Add(Format);
+            else
+            {
+                string? cached = null;
+                _fixedFormulas[definition] = () =>
+                {
+                    if (cached is not null) return cached;
+                    cached = "0"; // Break recursive definitions already diagnosed by the symbol table.
+                    return cached = Format();
+                };
+            }
+        }
+
         private int ExecuteStatement(LineNode line, int statementIndex, LineProvenance provenance, List<byte> lineBytes)
         {
             var stmt = line.Statements[statementIndex];
             var stmtLoc = new SourceLocation(line.Location.SourceName, line.Location.Line, stmt.Column);
+
+            // A file-wide setting, independent of the twelve positional $SW switches.
+            if (stmt.Text.Equals("$MODERN", StringComparison.OrdinalIgnoreCase)
+                || stmt.Text.Equals("$TRADITIONAL", StringComparison.OrdinalIgnoreCase))
+            {
+                var mode = stmt.Text.Equals("$MODERN", StringComparison.OrdinalIgnoreCase)
+                    ? AssemblyMode.Modern : AssemblyMode.Traditional;
+                if (_sourceMode.HasValue && _sourceMode != mode)
+                    _bridge.ReportDiagnostic(new Diagnostic(SyntaxErrorCode, stmtLoc,
+                        "$MODERN and $TRADITIONAL cannot be combined."), provenance);
+                _sourceMode = mode;
+                return 1;
+            }
 
             // 1. Dollar commands
             if (_engine._dollarCommandParser.TryParse(stmt, line.Location.SourceName, line.Location.Line, out var cmdResult)
@@ -1101,7 +1171,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                         ? symbolKey : null;
                     if (node.Operands.Count == 1
                         && TryEvaluateExpression(node.Operands[0].Text, loc, provenance, out var symVal, out var equIsExtern,
-                            out var equExpression, out _, requireNumber: aliasKey is null, aliasKey: aliasKey))
+                            out var equExpression, out _, requireNumber: aliasKey is null, aliasKey: aliasKey, definition: symbolKey))
                     {
                         var isNamespaceRelocationEqu = aliasKey is not null && _lastExpressionHasNamespaceRelocation;
                         DefineSymbol(line.Symbol!, kind, isNamespaceRelocationEqu ? 0 : symVal, line.Location, provenance);
@@ -2095,7 +2165,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             out bool isExtern,
             out string? externExpression,
             out CpuOperandLiteral? literalNotation,
-            bool requireNumber = false, string? aliasKey = null)
+            bool requireNumber = false, string? aliasKey = null, string? definition = null)
         {
             value = 0;
             isExtern = false;
@@ -2164,6 +2234,8 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
 
             if (eval.IsResolved)
             {
+                if (_request.PassNumber == 2)
+                    CaptureFixedExpression(parsed.Node, loc, definition);
                 value = eval.Value;
                 return true;
             }

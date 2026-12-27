@@ -14,6 +14,8 @@ public sealed class LinkOptions : IEquatable<LinkOptions>
         init => _placements = NamespacePlacement.Snapshot(value);
     }
 
+    public bool ForceTraditional { get; init; }
+
     public LinkOptions(
         LinkMode mode,
         string? firstSourceName = null,
@@ -61,6 +63,7 @@ public sealed class LinkOptions : IEquatable<LinkOptions>
     public bool Equals(LinkOptions? other) =>
         other is not null
         && NamespacePlacements.SequenceEqual(other.NamespacePlacements)
+        && ForceTraditional == other.ForceTraditional
         && Mode == other.Mode
         && string.Equals(FirstSourceName, other.FirstSourceName, StringComparison.Ordinal)
         && string.Equals(EntryLabel, other.EntryLabel, StringComparison.Ordinal)
@@ -73,6 +76,7 @@ public sealed class LinkOptions : IEquatable<LinkOptions>
     {
         var hash = new HashCode();
         hash.Add(Mode);
+        hash.Add(ForceTraditional);
         foreach (var placement in NamespacePlacements)
         {
             hash.Add(placement);

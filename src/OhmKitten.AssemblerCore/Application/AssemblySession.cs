@@ -154,7 +154,7 @@ public sealed class AssemblySession : IAssemblySession
             }
         }
 
-        var succeeded = !pass2Bridge.AbortedByBatchStop && diagnostics.Count == 0;
+        var succeeded = !pass2Bridge.AbortedByBatchStop && diagnostics.All(d => d.IsWarning);
         return new AssemblySessionResult(
             sourceObject: succeeded ? pass2Result.SourceObject : null,
             symbols: SortSymbols(pass2Result.PassState.Symbols),
@@ -292,7 +292,7 @@ public sealed class AssemblySession : IAssemblySession
                 }
             }
 
-            if (!AbortedByBatchStop && CurrentSwitches.IsEnabled(SessionSwitchId.StopBatchOnError))
+            if (!diagnostic.IsWarning && !AbortedByBatchStop && CurrentSwitches.IsEnabled(SessionSwitchId.StopBatchOnError))
             {
                 var prompt = InteractivePrompt.ForBatchErrorStop(
                     string.Concat("Stop batch assembly after ", diagnostic.Code.Value, ": ", diagnostic.Message),

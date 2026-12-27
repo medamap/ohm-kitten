@@ -61,9 +61,9 @@ internal sealed class AssemblerFacade : IAssemblerFacade
             return Result<SourceObject>.Success(sessionResult.SourceObject);
         }
 
-        if (sessionResult.Diagnostics.Count > 0)
+        if (sessionResult.Diagnostics.Any(d => !d.IsWarning))
         {
-            var first = sessionResult.Diagnostics[0];
+            var first = sessionResult.Diagnostics.First(d => !d.IsWarning);
             return Result<SourceObject>.Failure(new Error(first.Code.Value, first.Message));
         }
 

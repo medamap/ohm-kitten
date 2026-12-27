@@ -108,6 +108,7 @@ public static class PureZ80CliApp
             SourceTextEncoding = parsed.SourceEncoding,
             AllowLowerCaseMnemonics = parsed.AllowLowerCaseMnemonics,
             AllowMultiStatement = false,
+            Mode = parsed.Mode,
             StrictNamespaces = parsed.StrictNamespaces,
         };
 
@@ -117,6 +118,7 @@ public static class PureZ80CliApp
 
         var linkOptions = new LinkOptions(LinkMode.RespectAllOrg)
         {
+            ForceTraditional = parsed.ForceTraditional,
             NamespacePlacements = parsed.Placements
         };
         using var assembler = OhmAssembler.Create(b => b.AddCpuPack(pack)
@@ -126,12 +128,14 @@ public static class PureZ80CliApp
 
         if (!result.Success)
         {
-            WriteDiagnostics(stderr, result.Diagnostics);
+            WriteDiagnostics(stderr, result.Diagnostics.Where(d => !d.IsWarning).ToArray());
             return ExitAssemblyError;
         }
 
         try
         {
+            foreach (var warning in result.Diagnostics.Where(d => d.IsWarning))
+                stderr.WriteLine($"warning {warning.Code}: {warning.Message}");
             var bytes = result.Image.ToArray();
             if (parsed.Placements.Count > 0 && result.PlacedImages.Count > 1)
             {
@@ -260,6 +264,8 @@ public static class PureZ80CliApp
         writer.WriteLine($"  {ProductName} <input.asm> <output.bin> [options]");
         writer.WriteLine();
         writer.WriteLine("Options:");
+        writer.WriteLine("  --traditional | --modern    Select segment checks (default Traditional)");
+        writer.WriteLine("  --force-traditional         Ignore Modern stamps for this link");
         writer.WriteLine("  --strict-namespaces         Require qualified symbol references");
         writer.WriteLine("  --org GROUP=ADDRESS         Set namespace origin (decimal or 0x hex)");
         writer.WriteLine("  --alignment GROUP=N         Align namespace start upwards to N bytes");
@@ -300,6 +306,8 @@ public static class PureZ80CliApp
         string? listPath = null;
         string? packPath = null;
         bool allowLower = false;
+        AssemblyMode? mode = null;
+        bool forceTraditional = false;
         bool strict = false;
         var placements = new Dictionary<string, NamespacePlacement>(StringComparer.Ordinal);
         TextEncoding encoding = TextEncoding.Utf8;
@@ -309,6 +317,19 @@ public static class PureZ80CliApp
             var arg = args[i];
             switch (arg)
             {
+                case "--traditional":
+                case "--modern":
+                    var selected = arg == "--modern" ? AssemblyMode.Modern : AssemblyMode.Traditional;
+                    if (mode.HasValue && mode != selected)
+                    {
+                        error = "--traditional and --modern cannot be combined.";
+                        return false;
+                    }
+                    mode = selected;
+                    break;
+                case "--force-traditional":
+                    forceTraditional = true;
+                    break;
                 case "--strict-namespaces":
                     strict = true;
                     break;
@@ -432,6 +453,8 @@ public static class PureZ80CliApp
         result = new ParsedArgs
         {
             InputPath = inputPath,
+            Mode = mode ?? AssemblyMode.Traditional,
+            ForceTraditional = forceTraditional,
             StrictNamespaces = strict,
             Placements = placements.Values.ToArray(),
             OutputPath = outputPath,
@@ -474,6 +497,8 @@ public static class PureZ80CliApp
 
     private readonly struct ParsedArgs
     {
+        public AssemblyMode Mode { get; init; }
+        public bool ForceTraditional { get; init; }
         public bool StrictNamespaces { get; init; }
         public IReadOnlyList<NamespacePlacement> Placements { get; init; }
         public bool ShowHelp { get; init; }

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using OhmKitten.Common.Domain;
 
 namespace OhmKitten.AssemblerCore.Domain;
 
@@ -17,7 +18,10 @@ public sealed class SourceObject
         IEnumerable<PublicSymbol>? publicSymbols = null,
         IEnumerable<ExternalReference>? externalReferences = null,
         IEnumerable<Fixup>? fixups = null,
-        IEnumerable<SourceMapEntry>? sourceMap = null)
+        IEnumerable<SourceMapEntry>? sourceMap = null,
+        AssemblyMode mode = AssemblyMode.Traditional,
+        IReadOnlyDictionary<string, string>? publicExpressions = null,
+        IEnumerable<string>? numericExpressions = null)
     {
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(segments);
@@ -83,6 +87,23 @@ public sealed class SourceObject
             }
         }
 
+        if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+        Mode = mode;
+        var numeric = CopyOptional(numericExpressions, nameof(numericExpressions));
+        if (numeric.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("Expected non-empty numeric expressions.", nameof(numericExpressions));
+        NumericExpressions = Array.AsReadOnly(numeric);
+        var formulas = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (publicExpressions is not null)
+        {
+            foreach (var (name, expression) in publicExpressions)
+            {
+                ArgumentException.ThrowIfNullOrWhiteSpace(name);
+                ArgumentException.ThrowIfNullOrWhiteSpace(expression);
+                formulas.Add(name, expression);
+            }
+        }
+        PublicExpressions = new ReadOnlyDictionary<string, string>(formulas);
         Metadata = metadata;
         _segments = Array.AsReadOnly(segmentArray);
         _publicSymbols = Array.AsReadOnly(publicSymbolArray);
@@ -90,6 +111,14 @@ public sealed class SourceObject
         _fixups = Array.AsReadOnly(fixupArray);
         _sourceMap = Array.AsReadOnly(sourceMapArray);
     }
+
+    /// <summary>Numeric uses folded before emission that may contain a segment distance.</summary>
+    public IReadOnlyList<string> NumericExpressions { get; }
+
+    public AssemblyMode Mode { get; }
+
+    /// <summary>Bound formulas for exports whose segment provenance would otherwise be lost.</summary>
+    public IReadOnlyDictionary<string, string> PublicExpressions { get; }
 
     public SourceObjectMetadata Metadata { get; }
 

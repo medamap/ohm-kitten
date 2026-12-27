@@ -8,6 +8,10 @@ namespace OhmKitten.Linker.Domain;
 /// </remarks>
 public interface IFixupExpressionEvaluator
 {
+    /// <summary>Symbol-only evaluators need only the direct lookup.</summary>
+    ExpressionOrigin GetOrigin(string expression, IReadOnlyDictionary<string, long> symbols,
+        Func<string, ExpressionOrigin> lookup) => lookup(expression.Trim());
+
     /// <summary>Tries to evaluate a link-time expression to an absolute value.</summary>
     /// <param name="expressionText">Fixup expression text (never null or empty).</param>
     /// <param name="symbols">Linked symbol values by exact name.</param>
