@@ -130,9 +130,9 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
         if (!isPureStandard)
         {
             // 3. Conditional assembly filtering ($IF / $IF1 / $IF2 / $ELSE / $ENDIF)
-            var filterResolver = new PassSymbolResolver(passState.SymbolTable, previousState?.SymbolTable, passState.ModuleTracker, passState.ModuleLinkage, recordReferences: false);
+            var filterResolver = new PassSymbolResolver(passState, previousState, recordReferences: false);
             var filterContext = new ConditionalFilterContext(request.PassNumber, 0u, filterResolver);
-            var filtered = _conditionalFilter.Filter(macroResult.Lines, _expressionEvaluator, filterContext);
+            var filtered = _conditionalFilter.Filter(macroResult.Lines, new ConditionalEvaluator(_expressionEvaluator, filterResolver), filterContext);
             foreach (var diag in filtered.Diagnostics)
             {
                 bridge.ReportDiagnostic(diag.Diagnostic, diag.Provenance);
@@ -452,6 +452,9 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
 
         public SymbolTable SymbolTable { get; }
 
+        public Dictionary<string, EquDependency> Dependencies { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, ExpressionValue> AliasValues { get; } = new(StringComparer.Ordinal);
+
         public ModuleTracker ModuleTracker { get; }
 
         public ModuleLinkage ModuleLinkage { get; }
@@ -484,35 +487,43 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             MacroLocalSyntax.Rewrite(localName);
     }
 
+    private sealed class ConditionalEvaluator(IExpressionEvaluator evaluator, PassSymbolResolver resolver) : IExpressionEvaluator
+    {
+        public ExpressionValue Evaluate(ExpressionNode node, ExpressionEvaluationContext context) =>
+            resolver.Dependency(node).IsAbsolute
+                ? evaluator.Evaluate(node, context)
+                : ExpressionValue.Failure(new Error("OHM-SYN-004", RelocationError));
+    }
+
+    private const string RelocationError = "A numeric expression cannot depend on an unknown relocatable segment origin.";
+
     private sealed class PassSymbolResolver : ISymbolResolver
     {
-        private readonly SymbolTable _current;
-        private readonly SymbolTable? _pass1;
-        private readonly ModuleTracker _modules;
-        private readonly ModuleLinkage _linkage;
+        private readonly PassState _current;
+        private readonly PassState? _pass1;
         private readonly bool _recordReferences;
-        private readonly Dictionary<string, HiddenLabelValue>? _currentHidden;
-        private readonly Dictionary<string, HiddenLabelValue>? _pass1Hidden;
         private SourceLocation? _currentLocation;
         private LineProvenance? _currentProvenance;
 
-        public PassSymbolResolver(
-            SymbolTable current,
-            SymbolTable? pass1,
-            ModuleTracker modules,
-            ModuleLinkage linkage,
-            bool recordReferences,
-            Dictionary<string, HiddenLabelValue>? currentHidden = null,
-            Dictionary<string, HiddenLabelValue>? pass1Hidden = null)
+        public PassSymbolResolver(PassState current, PassState? pass1, bool recordReferences)
         {
             _current = current;
             _pass1 = pass1;
-            _modules = modules;
-            _linkage = linkage;
             _recordReferences = recordReferences;
-            _currentHidden = currentHidden;
-            _pass1Hidden = pass1Hidden;
         }
+
+        public EquDependency Dependency(ExpressionNode node, EquDependency location = default) =>
+            GetDependency(node, location, name =>
+            {
+                var key = BoundNames.GetValueOrDefault(name, name);
+                return _current.Dependencies.TryGetValue(key, out var dependency)
+                    ? dependency : _pass1?.Dependencies.GetValueOrDefault(key) ?? default;
+            });
+
+        // Alias slots stay zero for phase checking. Their pass coordinates are
+        // addresses for fixed segments and offsets for relocatable segments.
+        private static ExpressionValue Read(PassState state, string key, uint slot) =>
+            state.AliasValues.TryGetValue(key, out var alias) ? alias : ExpressionValue.Resolved(slot);
 
         public Func<string, SourceLocation, LineProvenance, string>? Bind { get; init; }
         public Dictionary<string, string> BoundNames { get; } = new(StringComparer.Ordinal);
@@ -537,12 +548,12 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
 
             if (name.StartsWith(HiddenLabelPrefix, StringComparison.Ordinal))
             {
-                if (_currentHidden is not null && _currentHidden.TryGetValue(name, out var hVal))
+                if (_current.HiddenLabels.TryGetValue(name, out var hVal))
                 {
                     return ExpressionValue.Resolved(hVal.Address);
                 }
 
-                if (_pass1Hidden is not null && _pass1Hidden.TryGetValue(name, out hVal))
+                if (_pass1 is not null && _pass1.HiddenLabels.TryGetValue(name, out hVal))
                 {
                     return ExpressionValue.Resolved(hVal.Address);
                 }
@@ -550,64 +561,46 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                 return ExpressionValue.Unresolved();
             }
 
-            var key = ResolveStorageKey(name, _modules, _currentProvenance);
-
+            var key = ResolveStorageKey(name, _current.ModuleTracker, _currentProvenance);
             if (_recordReferences)
             {
-                var currentRef = _current.Reference(key, _currentLocation);
-                if (currentRef.IsResolved)
-                {
-                    return ExpressionValue.Resolved(currentRef.Value);
-                }
-
-                if (_pass1 is not null && _pass1.TryResolve(key, out var p1Val))
-                {
-                    return ExpressionValue.Resolved(p1Val);
-                }
-
-                // Try unqualified global fallback when inside a module
-                if (!string.Equals(key, name, StringComparison.Ordinal))
-                {
-                    if (_current.TryResolve(name, out var gVal) || (_pass1 is not null && _pass1.TryResolve(name, out gVal)))
-                    {
-                        return ExpressionValue.Resolved(gVal);
-                    }
-                }
-
-                if (_linkage.IsExtern(name) || _linkage.IsExtern(key))
-                {
-                    UnresolvedExternSymbols.Add(name);
-                }
-
-                return ExpressionValue.Unresolved();
+                var reference = _current.SymbolTable.Reference(key, _currentLocation);
+                if (reference.IsResolved) return Read(_current, key, reference.Value);
             }
 
-            if (_current.TryResolve(key, out var val) || (_pass1 is not null && _pass1.TryResolve(key, out val)))
-            {
-                return ExpressionValue.Resolved(val);
-            }
+            if (TryRead(key, out var result) || (key != name && TryRead(name, out result)))
+                return result;
 
-            if (!string.Equals(key, name, StringComparison.Ordinal)
-                && (_current.TryResolve(name, out val) || (_pass1 is not null && _pass1.TryResolve(name, out val))))
-            {
-                return ExpressionValue.Resolved(val);
-            }
+            if (_recordReferences && (_current.ModuleLinkage.IsExtern(name) || _current.ModuleLinkage.IsExtern(key)))
+                UnresolvedExternSymbols.Add(name);
 
             return ExpressionValue.Unresolved();
         }
 
-        public bool TryResolveKnownValue(string name, out uint value)
+        private bool TryRead(string key, out ExpressionValue result)
         {
-            var key = ResolveStorageKey(name, _modules, _currentProvenance);
-            if (_current.TryResolve(key, out value)
-                || (_pass1 is not null && _pass1.TryResolve(key, out value)))
+            if (_current.SymbolTable.TryResolve(key, out var slot))
             {
+                result = Read(_current, key, slot);
                 return true;
             }
 
-            if (!string.Equals(key, name, StringComparison.Ordinal)
-                && (_current.TryResolve(name, out value) || (_pass1 is not null && _pass1.TryResolve(name, out value))))
+            if (_pass1 is not null && _pass1.SymbolTable.TryResolve(key, out slot))
             {
+                result = Read(_pass1, key, slot);
+                return true;
+            }
+
+            result = ExpressionValue.Unresolved();
+            return false;
+        }
+
+        public bool TryResolveKnownValue(string name, out uint value)
+        {
+            var key = ResolveStorageKey(name, _current.ModuleTracker, _currentProvenance);
+            if ((TryRead(key, out var result) || (key != name && TryRead(name, out result))) && result.IsResolved)
+            {
+                value = result.Value;
                 return true;
             }
 
@@ -699,14 +692,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             _pass1State = pass1State;
             _bridge = bridge;
             _isPureStandard = isPureStandard;
-            _resolver = new PassSymbolResolver(
-                state.SymbolTable,
-                pass1State?.SymbolTable,
-                state.ModuleTracker,
-                state.ModuleLinkage,
-                recordReferences: request.PassNumber == 2 || request.PassNumber == 1,
-                currentHidden: state.HiddenLabels,
-                pass1Hidden: pass1State?.HiddenLabels)
+            _resolver = new PassSymbolResolver(state, pass1State, recordReferences: true)
             {
                 Bind = BindReference
             };
@@ -758,7 +744,22 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                 }
             }
 
-            if (_request.PassNumber == 2 && !_bridge.AbortedByBatchStop)
+            if (_request.PassNumber == 1)
+            {
+                // Forward aliases can be read before their definitions on pass two,
+                // including by the conditional filter before statement execution.
+                foreach (var (name, coordinate) in _state.AliasValues)
+                {
+                    if (!coordinate.IsResolved && !_state.ExternalEqus.ContainsKey(name)
+                        && TryParseRelocation(_namespaceEquExpressions[name], out var relocation))
+                    {
+                        var folded = FoldFixedPosition(relocation);
+                        _state.AliasValues[name] = ExpressionValue.Resolved(
+                            unchecked((uint)((folded.Position?.Offset ?? 0) + folded.Addend)));
+                    }
+                }
+            }
+            else if (!_bridge.AbortedByBatchStop)
             {
                 ResolveNamespaceEquValues();
             }
@@ -1060,7 +1061,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
 
                 case PseudoInstructionKind.Org:
                     if (node.Operands.Count == 1
-                        && TryEvaluateExpression(node.Operands[0].Text, loc, provenance, out var orgVal, out _, out _))
+                        && TryEvaluateExpression(node.Operands[0].Text, loc, provenance, out var orgVal, out _, out _, out _, requireNumber: true))
                     {
                         if (orgVal > ushort.MaxValue)
                         {
@@ -1080,7 +1081,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
 
                 case PseudoInstructionKind.Offset:
                     if (node.Operands.Count == 1
-                        && TryEvaluateExpression(node.Operands[0].Text, loc, provenance, out var offsetVal, out _, out _))
+                        && TryEvaluateExpression(node.Operands[0].Text, loc, provenance, out var offsetVal, out _, out _, out _, requireNumber: true))
                     {
                         _offsetBias = offsetVal;
                     }
@@ -1094,17 +1095,15 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                         return;
                     }
 
+                    var kind = node.Kind == PseudoInstructionKind.Equ ? SymbolDefinitionKind.Equ : SymbolDefinitionKind.Aset;
+                    var symbolKey = DefinitionKey(line.Symbol!, _namespace, _state.ModuleTracker, provenance);
+                    var aliasKey = kind == SymbolDefinitionKind.Equ && _namespaceEquExpressions.ContainsKey(symbolKey)
+                        ? symbolKey : null;
                     if (node.Operands.Count == 1
                         && TryEvaluateExpression(node.Operands[0].Text, loc, provenance, out var symVal, out var equIsExtern,
-                            out var equExpression, out _, isEqu: node.Kind == PseudoInstructionKind.Equ))
+                            out var equExpression, out _, requireNumber: aliasKey is null, aliasKey: aliasKey))
                     {
-                        var kind = node.Kind == PseudoInstructionKind.Equ ? SymbolDefinitionKind.Equ : SymbolDefinitionKind.Aset;
-                        var symbolKey = DefinitionKey(line.Symbol!, _namespace, _state.ModuleTracker, provenance);
-                        var isNamespaceRelocationEqu = node.Kind == PseudoInstructionKind.Equ
-                            && _lastExpressionHasNamespaceRelocation
-                            && !_state.ModuleTracker.IsModuleOpen
-                            && ScopedName.Parse(symbolKey).IsQualified
-                            && _namespaceEquExpressions.ContainsKey(symbolKey);
+                        var isNamespaceRelocationEqu = aliasKey is not null && _lastExpressionHasNamespaceRelocation;
                         DefineSymbol(line.Symbol!, kind, isNamespaceRelocationEqu ? 0 : symVal, line.Location, provenance);
                         if (kind == SymbolDefinitionKind.Equ && _namespaceEquNames.Contains(symbolKey)
                             && equExpression is not null && _resolver.UnresolvedExternSymbols.Count > 0)
@@ -1174,7 +1173,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                 case PseudoInstructionKind.Ds:
                     if (!EnsureOrg(loc, provenance)) return;
                     if (node.Operands.Count >= 1
-                        && TryEvaluateExpression(node.Operands[0].Text, loc, provenance, out var countVal, out _, out _))
+                        && TryEvaluateExpression(node.Operands[0].Text, loc, provenance, out var countVal, out _, out _, out _, requireNumber: true))
                     {
                         if (countVal > Segment.MaximumAddressSpaceSize)
                         {
@@ -2085,6 +2084,9 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             return value;
         }
 
+        private EquDependency CurrentDependency => IsCurrentSegmentRelocatable
+            ? new EquDependency(_nextSegmentId - 1) : default;
+
         private bool TryEvaluateExpression(
             string text,
             SourceLocation loc,
@@ -2093,7 +2095,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             out bool isExtern,
             out string? externExpression,
             out CpuOperandLiteral? literalNotation,
-            bool isEqu = false)
+            bool requireNumber = false, string? aliasKey = null)
         {
             value = 0;
             isExtern = false;
@@ -2137,7 +2139,25 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             if (_lastExpressionHasNamespaceRelocation)
             {
                 isExtern = true;
-                externExpression = FixupText(parsed.Node, loc, isEqu && _resolver.UnresolvedExternSymbols.Count == 0);
+                externExpression = FixupText(parsed.Node, loc, aliasKey is not null && _resolver.UnresolvedExternSymbols.Count == 0);
+                var dependency = _resolver.Dependency(parsed.Node, CurrentDependency);
+                if (requireNumber && (!dependency.IsAbsolute || !eval.IsResolved))
+                {
+                    if (_request.PassNumber == 2)
+                        _bridge.ReportDiagnostic(new Diagnostic(IllegalExpressionCode, loc, RelocationError), provenance);
+                    return false;
+                }
+
+                if (aliasKey is not null)
+                {
+                    _state.AliasValues[aliasKey] = eval;
+                }
+                else if (eval.IsResolved && dependency.IsAbsolute && _resolver.UnresolvedExternSymbols.Count == 0
+                    && IsAliasDistance(parsed.Node))
+                {
+                    isExtern = false;
+                    externExpression = null;
+                }
                 value = eval.IsResolved ? eval.Value : 0;
                 return true;
             }
@@ -2189,7 +2209,10 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
 
             if (kind == SymbolDefinitionKind.Label && _currentSegment is not null)
             {
-                _labelSegmentPositions[key] = new SegmentPosition(_currentSegment.Id, _currentSegment.Bytes.Count);
+                var offset = _request.PassNumber == 1
+                    ? checked((int)_locationCounter - (_currentSegment.Placement.StartAddress?.Value ?? 0))
+                    : _currentSegment.Bytes.Count;
+                _labelSegmentPositions[key] = new SegmentPosition(_currentSegment.Id, offset);
             }
         }
 

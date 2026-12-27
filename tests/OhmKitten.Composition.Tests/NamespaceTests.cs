@@ -131,6 +131,87 @@ public sealed class NamespaceTests
     [Theory]
     [InlineData("")]
     [InlineData(" NAMESPACE WORK\n")]
+    public void AliasDistancesAndAddressesUseTheLabelPosition(string prefix)
+    {
+        using var asm = Create();
+        var result = asm.Assemble(prefix + """
+             ORG 0x8000
+            FIXED: DB 7,8
+            TARGET: NOP
+            ALIAS EQU TARGET
+            A2 EQU ALIAS+2
+            DIST EQU ALIAS-FIXED
+            NEXTDIST EQU A2-FIXED
+             DW DIST,ALIAS-FIXED,NEXTDIST,A2-FIXED,ALIAS
+             DB DIST
+             LD A,NEXTDIST
+             DS ALIAS-FIXED
+            """);
+        Assert.True(result.Success, string.Join(" | ", result.Diagnostics.Select(d => d.Message)));
+        Assert.Equal(new byte[] { 7, 8, 0, 2, 0, 2, 0, 4, 0, 4, 0, 2, 0x80, 2, 0x3e, 4, 0, 0 }, result.Image.ToArray());
+    }
+
+    [Fact]
+    public void RebasedFixedLabelAndAliasKeepTheirDistance()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject(" NAMESPACE WORK\n ORG 0x8000\nBASE: NOP\nTARGET: NOP\nALIAS EQU TARGET\n DW ALIAS-BASE,ALIAS");
+        Assert.True(obj.IsSuccess);
+        var linked = asm.Link([new NamedSourceObject("main", obj.Value)], new LinkOptions(LinkMode.IgnoreSingleOrg));
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 0, 0, 1, 0, 1, 0x80 }, Assert.Single(linked.Value.Images).CopyBytes());
+    }
+
+    [Fact]
+    public void ForwardAliasAddressIsAvailableToConditionalAssembly()
+    {
+        using var asm = Create();
+        var result = asm.Assemble("""
+             NAMESPACE WORK
+             ORG 0x8000
+            BASE: DB 7,8
+            ALIAS EQU TARGET
+            TARGET: NOP
+             $IF WORK::ALIAS=32770
+             DB 41
+             $ELSE
+             DB 42
+             $ENDIF
+            """);
+        Assert.True(result.Success, string.Join(" | ", result.Diagnostics.Select(d => d.Message)));
+        Assert.Equal(new byte[] { 7, 8, 0, 41 }, result.Image.ToArray());
+    }
+
+    [Fact]
+    public void RelocatableAliasDistanceAllocatesSpace()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject(" NAMESPACE WORK\nBASE: DB 7,8\nTARGET: NOP\nALIAS EQU TARGET\nDIST EQU ALIAS-BASE\n DS DIST\n DW ALIAS-BASE");
+        Assert.True(obj.IsSuccess);
+        var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
+            new LinkOptions(LinkMode.IgnoreSingleOrg)
+            {
+                NamespacePlacements = [new NamespacePlacement("WORK", new Address(0x8000))]
+            });
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 7, 8, 0, 0, 0, 2, 0 }, Assert.Single(linked.Value.Images).CopyBytes());
+    }
+
+    [Theory]
+    [InlineData(" $IF WORK::ALIAS\n $ENDIF")]
+    [InlineData(" DS ALIAS-BASE")]
+    [InlineData("DIST EQU ALIAS-BASE")]
+    public void UnknownAliasDistanceRequiresDiagnostic(string use)
+    {
+        using var asm = Create();
+        var result = asm.Assemble(" NAMESPACE WORK\nBASE: NOP\n NAMESPACE WORK\nTARGET: NOP\nALIAS EQU TARGET\n" + use);
+        Assert.False(result.Success);
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("relocat"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" NAMESPACE WORK\n")]
     public void FixedCurrentLocationEquEmitsDistance(string prefix)
     {
         using var asm = Create();
