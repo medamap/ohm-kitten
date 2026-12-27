@@ -1,0 +1,206 @@
+{
+  "packId": "6502",
+  "formatVersion": 1,
+  "ownSubset": "6502",
+  "addressModel": {
+    "addressBits": 16,
+    "unitBits": 8,
+    "endianness": "LittleEndian"
+  },
+  "registers": [
+    {
+      "name": "X",
+      "widthBits": 8,
+      "code": 0
+    }
+  ],
+  "subsets": [
+    "6502"
+  ],
+  "addressingModes": [
+    {
+      "name": "Immediate",
+      "valueKind": "Integer",
+      "notation": "Immediate"
+    },
+    {
+      "name": "ZeroPage",
+      "valueKind": "Address",
+      "notation": "Immediate"
+    },
+    {
+      "name": "Absolute",
+      "valueKind": "Address",
+      "notation": "Immediate"
+    },
+    {
+      "name": "Index",
+      "valueKind": "Register",
+      "notation": "Register"
+    }
+  ],
+  "instructions": [
+    {
+      "mnemonic": "LDAI",
+      "operands": [
+        {
+          "mode": "Immediate",
+          "valueKind": "Integer",
+          "widthBits": 8
+        }
+      ],
+      "encoding": [
+        169,
+        {
+          "widthBits": 8,
+          "fields": [
+            {
+              "name": "value",
+              "bitWidth": 8,
+              "bitOffset": 0,
+              "source": "operand",
+              "operandIndex": 0
+            }
+          ]
+        }
+      ],
+      "status": "Documented",
+      "confidence": "Documented",
+      "evidenceSource": "OHM-0033 brief"
+    },
+    {
+      "mnemonic": "LDAZ",
+      "operands": [
+        {
+          "mode": "ZeroPage",
+          "valueKind": "Address",
+          "widthBits": 8
+        }
+      ],
+      "encoding": [
+        165,
+        {
+          "widthBits": 8,
+          "fields": [
+            {
+              "name": "value",
+              "bitWidth": 8,
+              "bitOffset": 0,
+              "source": "operand",
+              "operandIndex": 0
+            }
+          ]
+        }
+      ],
+      "status": "Documented",
+      "confidence": "Documented",
+      "evidenceSource": "OHM-0033 brief"
+    },
+    {
+      "mnemonic": "LDAZ",
+      "operands": [
+        {
+          "mode": "ZeroPage",
+          "valueKind": "Address",
+          "widthBits": 8
+        },
+        {
+          "mode": "Index",
+          "valueKind": "Register",
+          "widthBits": 8,
+          "fixedRegister": "X"
+        }
+      ],
+      "encoding": [
+        181,
+        {
+          "widthBits": 8,
+          "fields": [
+            {
+              "name": "value",
+              "bitWidth": 8,
+              "bitOffset": 0,
+              "source": "operand",
+              "operandIndex": 0
+            }
+          ]
+        }
+      ],
+      "status": "Documented",
+      "confidence": "Documented",
+      "evidenceSource": "OHM-0033 brief"
+    },
+    {
+      "mnemonic": "LDAA",
+      "operands": [
+        {
+          "mode": "Absolute",
+          "valueKind": "Address",
+          "widthBits": 16
+        }
+      ],
+      "encoding": [
+        173,
+        {
+          "widthBits": 16,
+          "fields": [
+            {
+              "name": "value",
+              "bitWidth": 16,
+              "bitOffset": 0,
+              "source": "operand",
+              "operandIndex": 0
+            }
+          ]
+        }
+      ],
+      "status": "Documented",
+      "confidence": "Documented",
+      "evidenceSource": "OHM-0033 brief"
+    },
+    {
+      "mnemonic": "LDAA",
+      "operands": [
+        {
+          "mode": "Absolute",
+          "valueKind": "Address",
+          "widthBits": 16
+        },
+        {
+          "mode": "Index",
+          "valueKind": "Register",
+          "widthBits": 8,
+          "fixedRegister": "X"
+        }
+      ],
+      "encoding": [
+        189,
+        {
+          "widthBits": 16,
+          "fields": [
+            {
+              "name": "value",
+              "bitWidth": 16,
+              "bitOffset": 0,
+              "source": "operand",
+              "operandIndex": 0
+            }
+          ]
+        }
+      ],
+      "status": "Documented",
+      "confidence": "Documented",
+      "evidenceSource": "OHM-0033 brief"
+    },
+    {
+      "mnemonic": "NOP",
+      "operands": [],
+      "encoding": [
+        234
+      ],
+      "status": "Documented",
+      "confidence": "Documented",
+      "evidenceSource": "OHM-0033 brief"
+    }
+  ]
+}
