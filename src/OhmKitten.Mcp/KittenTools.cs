@@ -156,6 +156,19 @@ public sealed class KittenTools(OhmAssembler assembler)
         return archive.IsFailure ? Failure(archive.Error) : run(archive.Value);
     });
 
+    [McpServerTool(Name = "library_add"), Description("Add named native objects to a base64 archive. Duplicate module names or public symbols fail the update.")]
+    public CallToolResult LibraryAdd(string archiveBase64, Module[] objects) =>
+        WithArchive(archiveBase64, archive => WithModules(objects, modules =>
+        {
+            foreach (var module in modules)
+            {
+                var added = assembler.Library.Add(archive, module);
+                if (added.IsFailure) return Failure(added.Error);
+                archive = added.Value;
+            }
+            return Reply(new { archiveBase64 = assembler.Library.Write(archive) });
+        }));
+
     [McpServerTool(Name = "library_list"), Description("List module names and the archive export index.")]
     public CallToolResult LibraryList(string archiveBase64) => WithArchive(archiveBase64,
         archive => Reply(new { modules = archive.Modules.Select(m => m.ModuleName), archive.Index }));
