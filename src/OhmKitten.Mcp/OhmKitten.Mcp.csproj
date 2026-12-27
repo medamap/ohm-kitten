@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.1" />
+    <PackageReference Include="ModelContextProtocol" Version="2.5.0" />
+    <ProjectReference Include="../OhmKitten.Composition/OhmKitten.Composition.csproj" />
+    <EmbeddedResource Include="../../packs/z80/z80.pack.json" LogicalName="z80.pack.json" />
+  </ItemGroup>
+
+</Project>
