@@ -1142,6 +1142,11 @@ internal sealed partial class PackDrivenSessionPassEngine
             _resolver.SetSite(loc, provenance);
             var ctx = new ExpressionEvaluationContext(_locationCounter, _resolver, (uint)loc.Line);
             var eval = _engine._expressionEvaluator.Evaluate(exprNode, ctx);
+            if (!_resolver.Dependency(exprNode, CurrentDependency).IsAbsolute)
+            {
+                _bridge.ReportDiagnostic(new Diagnostic(IllegalExpressionCode, loc, RelocationError), provenance);
+                return false;
+            }
             if (eval.IsError)
             {
                 var err = eval.Error;
