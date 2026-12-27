@@ -457,6 +457,7 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
         public ModuleLinkage ModuleLinkage { get; }
 
         public Dictionary<string, HiddenLabelValue> HiddenLabels { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, (string Expression, string[] Names)> ExternalEqus { get; } = new(StringComparer.Ordinal);
 
         public IReadOnlyList<SessionSymbolSnapshot> Symbols
         {
@@ -775,8 +776,17 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             foreach (var decl in _state.ModuleLinkage.GetPublicDeclarations())
             {
                 var key = decl.Name;
+                // External formulas travel in fixups. Never export their pass-time placeholder.
+                if (_state.ExternalEqus.ContainsKey(key)) continue;
                 if (_resolvedNamespaceEquValues.TryGetValue(key, out var equValue))
                 {
+                    if (equValue is null)
+                    {
+                        _bridge.ReportDiagnostic(new Diagnostic(SyntaxErrorCode, decl.Location.GetValueOrDefault(),
+                            $"Cannot export '{key}': its position is outside the relocatable segment."));
+                        continue;
+                    }
+
                     publicSymbols.Add(new PublicSymbol(decl.Name, equValue));
                 }
                 else if (_labelSegmentPositions.TryGetValue(key, out var segPos))
@@ -1095,6 +1105,11 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
                             && ScopedName.Parse(symbolKey).IsQualified
                             && _namespaceEquExpressions.ContainsKey(symbolKey);
                         DefineSymbol(line.Symbol!, kind, isNamespaceRelocationEqu ? 0 : symVal, line.Location, provenance);
+                        if (kind == SymbolDefinitionKind.Equ && _namespaceEquNames.Contains(symbolKey)
+                            && equExpression is not null && _resolver.UnresolvedExternSymbols.Count > 0)
+                        {
+                            _state.ExternalEqus[symbolKey] = (equExpression, _resolver.UnresolvedExternSymbols.ToArray());
+                        }
                         if (isNamespaceRelocationEqu
                             && equIsExtern
                             && equExpression is not null)
@@ -2112,6 +2127,8 @@ internal sealed partial class PackDrivenSessionPassEngine : ISessionPassEngine
             _lastExpressionHasNamespaceRelocation =
                 _resolver.BoundNames.Values.Any(name =>
                     _namespaceLabelSegments.ContainsKey(name)
+                    || _state.ExternalEqus.ContainsKey(name)
+                    || _pass1State?.ExternalEqus.ContainsKey(name) == true
                     || _namespaceEquExpressions.ContainsKey(name)
                     || IsRelocatableHiddenLabel(name))
                 || (IsCurrentSegmentRelocatable && ContainsCurrentLocation(parsed.Node));

@@ -1,3 +1,4 @@
+using OhmKitten.AssemblerCore.Domain;
 using Microsoft.Extensions.DependencyInjection;
 using OhmKitten.Common.Domain;
 using OhmKitten.CpuAbstraction.Application;
@@ -128,6 +129,63 @@ public sealed class NamespaceTests
     }
 
     [Fact]
+    public void FixedNamespaceEquExportsAbsoluteAddressBeyondSegment()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject(" NAMESPACE WORK\n ORG 0x8000\nFIXED: NOP\nPTR EQU FIXED+0x100\n PUBLIC PTR");
+        Assert.True(obj.IsSuccess);
+        var ptr = Assert.Single(obj.Value.PublicSymbols, symbol => symbol.Name == "WORK::PTR");
+        Assert.Equal(0x8100L, Assert.IsType<SymbolValue.Absolute>(ptr.Value).Value);
+    }
+
+    [Fact]
+    public void FixedNamespaceEquEmitsAddressBeyondSegment()
+    {
+        using var asm = Create();
+        var result = asm.Assemble(" NAMESPACE WORK\n ORG 0x8000\nFIXED: NOP\nPTR EQU FIXED+0x100\n DW PTR");
+        Assert.True(result.Success);
+        Assert.Equal(new byte[] { 0, 0, 0x81 }, result.Image.ToArray());
+    }
+
+    [Fact]
+    public void RelocatableNamespaceEquPreservesEndPosition()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject(" NAMESPACE WORK\nitem: NOP\nPTR EQU item+1");
+        Assert.True(obj.IsSuccess);
+        var ptr = Assert.Single(obj.Value.PublicSymbols, symbol => symbol.Name == "WORK::PTR");
+        Assert.Equal(1, Assert.IsType<SymbolValue.InSegment>(ptr.Value).Position.Offset);
+    }
+
+    [Fact]
+    public void RelocatableNamespaceEquBeyondSegmentReportsDiagnostic()
+    {
+        using var asm = Create();
+        var obj = asm.Assemble(" NAMESPACE WORK\nitem: NOP\nPTR EQU item+256");
+        Assert.False(obj.Success);
+        Assert.Contains(obj.Diagnostics, d => d.Message.Contains("WORK::PTR"));
+    }
+
+    [Fact]
+    public void ExternalNamespaceEquKeepsLinkerReference()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject(" EXTRN remote\n NAMESPACE WORK\nPTR EQU remote+1\n DW PTR");
+        Assert.True(obj.IsSuccess);
+        Assert.Contains("remote", Assert.Single(obj.Value.Fixups).ExpressionText);
+        Assert.Single(Assert.Single(obj.Value.ExternalReferences).UseSites);
+        var definition = asm.AssembleToObject(" ORG 0x9000\n PUBLIC remote\nremote: NOP");
+        Assert.True(definition.IsSuccess);
+        var linked = asm.Link([new NamedSourceObject("main", obj.Value), new NamedSourceObject("lib", definition.Value)],
+            new LinkOptions(LinkMode.RespectAllOrg)
+            {
+                NamespacePlacements = [new NamespacePlacement("WORK", new Address(0x8000))]
+            });
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 1, 0x90 }, linked.Value.Images.Single(i => i.StartAddress.Value == 0x8000).CopyBytes());
+    }
+
+    [Fact]
     public void NamespaceEquAliasRemainsRelocatableAfterLinking()
     {
         using var asm = Create();
@@ -243,7 +301,7 @@ public sealed class NamespaceTests
     }
 
     [Fact]
-    public void ForwardEquAliasUnderOrgRelocatesWithItsTarget()
+    public void ForwardEquAliasKeepsFixedAddressWhenLinkerIgnoresOrg()
     {
         using var asm = Create();
         var obj = asm.AssembleToObject("""
@@ -258,7 +316,7 @@ public sealed class NamespaceTests
         var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
             new LinkOptions(LinkMode.IgnoreSingleOrg));
         Assert.True(linked.IsSuccess);
-        Assert.Equal(new byte[] { 4, 0, 4, 0, 7 }, Assert.Single(linked.Value.Images).CopyBytes());
+        Assert.Equal(new byte[] { 4, 0x80, 4, 0, 7 }, Assert.Single(linked.Value.Images).CopyBytes());
     }
 
     [Fact]
