@@ -286,6 +286,17 @@ internal sealed partial class PackDrivenSessionPassEngine
             return false;
         }
 
+        private RelocationValue FoldFixedPosition(RelocationValue value)
+        {
+            if (value.Position is { } position
+                && _segments.Find(s => s.Id == position.SegmentId)?.Placement.StartAddress is { } start)
+            {
+                return new RelocationValue(null, start.Value + position.Offset + value.Addend);
+            }
+
+            return value;
+        }
+
         private bool TryGetRelocationValue(
             ExpressionNode node,
             HashSet<string> expandingEqus,
@@ -356,6 +367,16 @@ internal sealed partial class PackDrivenSessionPassEngine
                     {
                         value = default;
                         return false;
+                    }
+
+                    // A fixed address can serve as an absolute addend. For subtraction
+                    // within one segment, keep both offsets and cancel the origin.
+                    if (left.Position is { } leftPosition && right.Position is { } rightPosition
+                        && (node.OperatorToken == "+"
+                            || (node.OperatorToken == "-" && leftPosition.SegmentId != rightPosition.SegmentId)))
+                    {
+                        left = FoldFixedPosition(left);
+                        right = FoldFixedPosition(right);
                     }
 
                     if (node.OperatorToken == "+")
@@ -451,14 +472,15 @@ internal sealed partial class PackDrivenSessionPassEngine
             return boundName;
         }
 
-        private string CurrentLocationFixupText()
+        private string CurrentLocationFixupText(bool preservePosition)
         {
-            if (!IsCurrentSegmentRelocatable || _currentSegment is null)
+            if (_currentSegment is null || (!preservePosition && !IsCurrentSegmentRelocatable))
             {
                 return _locationCounter.ToString(CultureInfo.InvariantCulture);
             }
 
-            return RelocatableLocationFixupText(new SegmentPosition(_currentSegment.Id, checked((int)_locationCounter)));
+            var offset = checked((int)_locationCounter - (_currentSegment.Placement.StartAddress?.Value ?? 0));
+            return RelocatableLocationFixupText(new SegmentPosition(_currentSegment.Id, offset));
         }
 
         private string RelocatableLocationFixupText(SegmentPosition position)
@@ -541,15 +563,15 @@ internal sealed partial class PackDrivenSessionPassEngine
 
         // Serialize the parsed tree so inferred names survive object serialization.
         // Parentheses preserve the source's precedence switch at link time.
-        private string FixupText(ExpressionNode node, SourceLocation loc) => node.Kind switch
+        private string FixupText(ExpressionNode node, SourceLocation loc, bool preservePosition = false) => node.Kind switch
         {
             ExpressionNodeKind.SymbolReference => FixupSymbolText(node.Name!),
             ExpressionNodeKind.NumericLiteral => node.Literal!.Value.OriginalText,
-            ExpressionNodeKind.CurrentLocation => CurrentLocationFixupText(),
+            ExpressionNodeKind.CurrentLocation => CurrentLocationFixupText(preservePosition),
             ExpressionNodeKind.LineNumber => loc.Line.ToString(CultureInfo.InvariantCulture),
-            ExpressionNodeKind.UnaryOperation => $"{node.OperatorToken}({FixupText(node.Operand!, loc)})",
+            ExpressionNodeKind.UnaryOperation => $"{node.OperatorToken}({FixupText(node.Operand!, loc, preservePosition)})",
             ExpressionNodeKind.BinaryOperation =>
-                $"({FixupText(node.Left!, loc)}{node.OperatorToken}{FixupText(node.Right!, loc)})",
+                $"({FixupText(node.Left!, loc, preservePosition)}{node.OperatorToken}{FixupText(node.Right!, loc, preservePosition)})",
             _ => throw new InvalidOperationException("Unexpected numeric expression node.")
         };
 

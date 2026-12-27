@@ -128,6 +128,73 @@ public sealed class NamespaceTests
         Assert.Equal(new byte[] { 2, 16, 9 }, Assert.Single(linked.Value.Images).CopyBytes());
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(" NAMESPACE WORK\n")]
+    public void FixedCurrentLocationEquEmitsDistance(string prefix)
+    {
+        using var asm = Create();
+        var result = asm.Assemble(prefix + " ORG 0x8000\nSTART: DB 7,8,9\nSIZE EQU $-START\n DB SIZE");
+        Assert.True(result.Success);
+        Assert.Equal(new byte[] { 7, 8, 9, 3 }, result.Image.ToArray());
+    }
+
+    [Fact]
+    public void FixedCurrentLocationEquSubtractsLabelFromEarlierOrg()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject(" NAMESPACE WORK\n ORG 0x8000\nSTART: NOP\n ORG 0x8010\n NOP\nSIZE EQU $-START\n PUBLIC SIZE\n DB SIZE");
+        Assert.True(obj.IsSuccess);
+        var size = Assert.Single(obj.Value.PublicSymbols, symbol => symbol.Name == "WORK::SIZE");
+        Assert.Equal(17L, Assert.IsType<SymbolValue.Absolute>(size.Value).Value);
+    }
+
+    [Fact]
+    public void FixedNamespaceCurrentLocationEquExportsAbsoluteAddress()
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject(" NAMESPACE WORK\n ORG 0x8000\n NOP\nPTR EQU $+0x100\n PUBLIC PTR");
+        Assert.True(obj.IsSuccess);
+        var ptr = Assert.Single(obj.Value.PublicSymbols, symbol => symbol.Name == "WORK::PTR");
+        Assert.Equal(0x8101L, Assert.IsType<SymbolValue.Absolute>(ptr.Value).Value);
+    }
+
+    [Fact]
+    public void FixedCurrentLocationWordEmitsAddress()
+    {
+        using var asm = Create();
+        var result = asm.Assemble(" ORG 0x8000\n NOP\n DW $");
+        Assert.True(result.Success);
+        Assert.Equal(new byte[] { 0, 1, 0x80 }, result.Image.ToArray());
+    }
+
+    [Theory]
+    [InlineData(" DW $")]
+    [InlineData("PTR EQU $\n DW PTR")]
+    public void RelocatableCurrentLocationWordUsesMarker(string source)
+    {
+        using var asm = Create();
+        var obj = asm.AssembleToObject(" NAMESPACE WORK\n NOP\n" + source);
+        Assert.True(obj.IsSuccess);
+        var fixup = Assert.Single(obj.Value.Fixups);
+        if (source.Contains("EQU"))
+        {
+            var ptr = Assert.Single(obj.Value.PublicSymbols, symbol => symbol.Name == "WORK::PTR");
+            Assert.Equal(1, Assert.IsType<SymbolValue.InSegment>(ptr.Value).Position.Offset);
+        }
+        else
+        {
+            Assert.Contains("..__LLOC_", fixup.ExpressionText);
+        }
+        var linked = asm.Link([new NamedSourceObject("main", obj.Value)],
+            new LinkOptions(LinkMode.IgnoreSingleOrg)
+            {
+                NamespacePlacements = [new NamespacePlacement("WORK", new Address(0x8000))]
+            });
+        Assert.True(linked.IsSuccess);
+        Assert.Equal(new byte[] { 0, 1, 0x80 }, Assert.Single(linked.Value.Images).CopyBytes());
+    }
+
     [Fact]
     public void FixedNamespaceEquExportsAbsoluteAddressBeyondSegment()
     {
