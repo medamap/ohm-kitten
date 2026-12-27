@@ -29,6 +29,7 @@ public sealed class OhmAssembler : IDisposable
         IAssemblySession session,
         ILinker linker,
         IOhmLibraryOperations library,
+        ISourceObjectCodec objectCodec,
         ICpuPackRegistry packRegistry)
     {
         _ownedProvider = ownedProvider;
@@ -36,11 +37,15 @@ public sealed class OhmAssembler : IDisposable
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _linker = linker ?? throw new ArgumentNullException(nameof(linker));
         Library = library ?? throw new ArgumentNullException(nameof(library));
+        ObjectCodec = objectCodec;
         _packRegistry = packRegistry ?? throw new ArgumentNullException(nameof(packRegistry));
     }
 
     /// <summary>Library archive creation, update, opening, writing, and selection operations.</summary>
     public IOhmLibraryOperations Library { get; }
+
+    /// <summary>Native object codec shared with the librarian.</summary>
+    public ISourceObjectCodec ObjectCodec { get; }
 
     /// <summary>Underlying Core presentation facade wired to the composition root.</summary>
     public IAssemblerFacade Facade => _facade;
@@ -70,6 +75,7 @@ public sealed class OhmAssembler : IDisposable
                 session: provider.GetRequiredService<IAssemblySession>(),
                 linker: provider.GetRequiredService<ILinker>(),
                 library: provider.GetRequiredService<IOhmLibraryOperations>(),
+                objectCodec: provider.GetRequiredService<ISourceObjectCodec>(),
                 packRegistry: provider.GetRequiredService<ICpuPackRegistry>());
         }
         catch
